@@ -419,6 +419,11 @@ COMPOSE_PROJECT_NAME=coneshare docker-compose exec frontend npm test -- --run sr
 - **Context/Implication:** In-flight streaming uploads in Go core service exposed partial files on disk if `/finalize` or `/internal/v1/file-info` was called concurrently, bypassing physical size validation and leaving corrupt partial files on connection drop.
 - **Resolution/Action:** Updated `handleUpload` to stream into a temporary part file (`%s.part-%s`) in the same directory and execute an atomic `os.Rename` only after `io.Copy` finishes successfully. Aborted streams automatically delete temporary part files in a deferred cleanup hook.
 
+### [2026-11-30] Session Entry
+- **Category:** Architecture Choice
+- **Context/Implication:** Swagger was hidden behind login, so visitors could not open the docs and authorize with their own token.
+- **Resolution/Action:** `/api/schema/`, `/api/schema/swagger/`, and `/api/schema/redoc/` are public. Callers use Swagger Authorize with a JWT access token (bearerAuth) or a `cs_live_` API key (apiKeyAuth). The System → Swagger Documentation checkbox only controls the sidebar link.
+
 
 
 
