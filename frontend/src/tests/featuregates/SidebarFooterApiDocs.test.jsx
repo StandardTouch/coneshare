@@ -40,7 +40,8 @@ describe('SidebarFooter API docs link', () => {
         <SidebarFooter />
       </MemoryRouter>
     );
-    expect(screen.getByText('API Docs (Swagger)')).toBeInTheDocument();
+    const link = screen.getByText('API Docs (Swagger)').closest('a');
+    expect(link).toHaveAttribute('href', '/api/schema/swagger/');
   });
 
   it('hides link when swagger disabled', () => {

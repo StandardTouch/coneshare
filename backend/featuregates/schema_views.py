@@ -1,30 +1,21 @@
-from django.http import Http404
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
-from rest_framework.permissions import IsAuthenticated
-
-from featuregates.services import ensure_swagger_for_user
+from rest_framework.permissions import AllowAny
 
 
-class _SwaggerGateMixin:
-    permission_classes = [IsAuthenticated]
+class _PublicSchemaMixin:
+    """The docs page is public. Callers authorize inside Swagger with their own token."""
 
-    def dispatch(self, request, *args, **kwargs):
-        if not getattr(request.user, 'is_authenticated', False):
-            raise Http404()
-        try:
-            ensure_swagger_for_user(request.user)
-        except Exception:
-            raise Http404()
-        return super().dispatch(request, *args, **kwargs)
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
 
-class GatedSpectacularAPIView(_SwaggerGateMixin, SpectacularAPIView):
+class PublicSpectacularAPIView(_PublicSchemaMixin, SpectacularAPIView):
     pass
 
 
-class GatedSpectacularSwaggerView(_SwaggerGateMixin, SpectacularSwaggerView):
+class PublicSpectacularSwaggerView(_PublicSchemaMixin, SpectacularSwaggerView):
     pass
 
 
-class GatedSpectacularRedocView(_SwaggerGateMixin, SpectacularRedocView):
+class PublicSpectacularRedocView(_PublicSchemaMixin, SpectacularRedocView):
     pass

@@ -92,5 +92,18 @@ class APIKeyScheme(OpenApiAuthenticationExtension):
             'type': 'http',
             'scheme': 'bearer',
             'bearerFormat': 'API Key (cs_live_...)',
-            'description': 'API Key authentication using Bearer cs_live_<key>',
+            'description': 'Paste the full API key. It is sent as Authorization: Bearer cs_live_...',
+        }
+
+
+class JWTScheme(OpenApiAuthenticationExtension):
+    target_class = 'rest_framework_simplejwt.authentication.JWTAuthentication'
+    name = 'bearerAuth'
+
+    def get_security_definition(self, auto_schema):
+        return {
+            'type': 'http',
+            'scheme': 'bearer',
+            'bearerFormat': 'JWT',
+            'description': 'Paste the access token returned by POST /api/v1/token/.',
         }

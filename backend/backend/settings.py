@@ -307,8 +307,15 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'ConeShare API',
-    'DESCRIPTION': 'OpenAPI schema for the ConeShare backend API.',
+    'DESCRIPTION': (
+        'Open the docs without signing in. Click Authorize and paste either a JWT '
+        'access token from POST /api/v1/token/ or an API key (cs_live_...).'
+    ),
     'VERSION': '1.10.1',
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
+    'SWAGGER_UI_SETTINGS': {
+        'persistAuthorization': True,
+    },
 }
 
 SIMPLE_JWT = {

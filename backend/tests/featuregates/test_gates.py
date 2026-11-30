@@ -216,12 +216,12 @@ class TestPublicSettingsFeatureFlags:
 
 @pytest.mark.django_db
 class TestSwaggerRbac:
-    def test_schema_404_without_swagger_perm(self, organization, gated_member, member_client):
+    def test_schema_is_public_without_swagger_perm(self, organization, gated_member, member_client):
         ensure_default_roles_for_organization(organization)
         role = _role_without(organization=organization, exclude={PERM_SYSTEM_SWAGGER})
         gated_member.organization_role = role
         gated_member.save(update_fields=['organization_role'])
-        assert member_client.get('/api/schema/').status_code == status.HTTP_404_NOT_FOUND
+        assert member_client.get('/api/schema/').status_code == status.HTTP_200_OK
 
     def test_schema_access_with_swagger_grant(self, organization, gated_member, member_client):
         role = _role_without(organization=organization, exclude=set())
@@ -234,6 +234,20 @@ class TestSwaggerRbac:
         from permissions_rbac.services import has_system_perm
 
         assert has_system_perm(gated_member, PERM_SYSTEM_SWAGGER) is True
+
+    def test_anonymous_browser_can_open_swagger_and_authorize(self, public_client):
+        page = public_client.get('/api/schema/swagger/')
+        assert page.status_code == status.HTTP_200_OK
+        assert b'swagger' in page.content.lower()
+
+        schema = public_client.get(
+            '/api/schema/',
+            HTTP_ACCEPT='application/vnd.oai.openapi+json',
+        )
+        assert schema.status_code == status.HTTP_200_OK
+        schemes = schema.json()['components']['securitySchemes']
+        assert schemes['bearerAuth']['scheme'] == 'bearer'
+        assert schemes['apiKeyAuth']['bearerFormat'].startswith('API Key')
 
     def test_schema_available_for_primary_admin(self, admin_api_client, admin_user):
         from permissions_rbac.catalogue import PERM_SYSTEM_SWAGGER
