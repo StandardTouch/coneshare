@@ -245,7 +245,11 @@ class TestSwaggerRbac:
             HTTP_ACCEPT='application/vnd.oai.openapi+json',
         )
         assert schema.status_code == status.HTTP_200_OK
-        schemes = schema.json()['components']['securitySchemes']
+        body = schema.json()
+        assert body['info']['title'] == 'AllureClinic'
+        assert 'coneshare' not in body['info']['title'].lower()
+        assert 'coneshare' not in body['info'].get('description', '').lower()
+        schemes = body['components']['securitySchemes']
         assert schemes['bearerAuth']['scheme'] == 'bearer'
         assert schemes['apiKeyAuth']['bearerFormat'].startswith('API Key')
 

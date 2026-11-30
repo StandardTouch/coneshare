@@ -306,7 +306,7 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-    'TITLE': 'ConeShare API',
+    'TITLE': 'AllureClinic',
     'DESCRIPTION': (
         'Open the docs without signing in. Click Authorize and paste either a JWT '
         'access token from POST /api/v1/token/ or an API key (cs_live_...).'
