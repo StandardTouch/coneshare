@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: ConeShare API
+  title: AllureClinic
   version: 1.10.1
-  description: OpenAPI schema for the ConeShare backend API.
+  description: Open the docs without signing in. Click Authorize and paste either a JWT access token from POST /api/v1/token/ or an API key (cs_live_...).
 paths:
   /api/schema/:
     get:
