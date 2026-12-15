@@ -73,7 +73,7 @@ for _automation_viewset in (
     AutomationDeliveryViewSet,
     AutomationAssignmentViewSet,
 ):
-    _wrap_admin_only(_automation_viewset, ensure_automation_enabled_for_user)
+    _wrap_feature_only(_automation_viewset, ensure_automation_enabled_for_user)
 
 _wrap_feature_only(FileRequestViewSet, ensure_file_requests_enabled_for_user)
 

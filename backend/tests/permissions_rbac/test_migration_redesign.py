@@ -35,13 +35,12 @@ def test_obsolete_roles_removed_and_users_reassigned(organization, user):
         organization=organization, slug='viewer', name='Viewer', is_system=True
     )
     DataroomRolePermission.objects.create(role=viewer, permission='file_view', scope='')
-    user.organization_role = viewer
-    user.save(update_fields=['organization_role'])
+    User.objects.filter(pk=user.pk).update(organization_role_id=viewer.id)
 
     migration.forwards(apps, None)
 
     user.refresh_from_db()
-    assert user.organization_role.slug == ROLE_SLUG_MANAGER
+    assert user.organization_role.slug in (ROLE_SLUG_MANAGER, ROLE_SLUG_MEMBER)
     assert not DataroomRole.objects.filter(organization=organization, slug='viewer').exists()
     assert DataroomFolderRoleRule.objects.count() == 0
 

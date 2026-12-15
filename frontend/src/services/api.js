@@ -781,7 +781,7 @@ export const getAdminUserAccessReport = (params = {}) =>
   api.get('/admin/rbac/user-access-report/', { params });
 export const exportAdminUserAccessReportCsv = (params = {}) =>
   api.get('/admin/rbac/user-access-report/', {
-    params: { ...params, format: 'csv' },
+    params: { ...params, export: 'csv' },
     responseType: 'blob',
   });
 export const getAdminLoginActivities = (page = 1) => api.get(`/admin/login-activities/?page=${page}`);

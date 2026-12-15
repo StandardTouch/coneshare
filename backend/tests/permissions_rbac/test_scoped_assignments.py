@@ -183,6 +183,6 @@ class TestAccessReport:
     def test_report_csv(self, admin_user):
         client = APIClient()
         client.force_authenticate(user=admin_user)
-        resp = client.get('/api/v1/admin/rbac/user-access-report/?format=csv')
+        resp = client.get('/api/v1/admin/rbac/user-access-report/?export=csv')
         assert resp.status_code == status.HTTP_200_OK
         assert 'text/csv' in resp['Content-Type']

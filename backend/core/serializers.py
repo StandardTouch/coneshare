@@ -171,12 +171,12 @@ class AdminUserSerializer(OrganizationRoleAdminUserMixin, UserSerializer):
             # organization_role* and role_label* are declared in OrganizationRoleAdminUserMixin.get_fields().
             'avatar', 'avatar_url', 'language', 'date_joined', 'updated_at',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
-            'is_superuser', 'is_active'
+            'is_superuser', 'is_active', 'is_super_admin',
         ]
         read_only_fields = [
             'id', 'organization', 'date_joined', 'updated_at', 'avatar_url',
             'total_document_size', 'file_size_quota_mb', 'max_files_per_upload',
-            'is_superuser'
+            'is_superuser', 'is_super_admin',
         ]
         extra_kwargs = {
             'password': {'write_only': True, 'required': False},

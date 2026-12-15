@@ -376,15 +376,17 @@ class ShareLinkSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request and hasattr(request, 'user') and request.user and request.user.is_authenticated:
             user = request.user
-            is_admin = getattr(user, 'role', '') == 'admin' and (
-                (document and document.organization_id == user.organization_id) or
-                (dataroom and dataroom.organization_id == user.organization_id) or
-                (self.instance and self.instance.organization_id == user.organization_id)
+            from permissions_rbac.services import user_is_super_admin
+
+            is_org_super_admin = user_is_super_admin(user) and (
+                (document and document.organization_id == user.organization_id)
+                or (dataroom and dataroom.organization_id == user.organization_id)
+                or (self.instance and self.instance.organization_id == user.organization_id)
             )
             if not self.instance:
                 if document:
                     is_owner = document.created_by_id is not None and document.created_by_id == user.id
-                    if not (is_owner or is_admin):
+                    if not (is_owner or is_org_super_admin):
                         from permissions_rbac.catalogue import PERM_FILE_CREATE_SHARE_LINK
                         from permissions_rbac.document_dataroom_access import (
                             user_has_dataroom_document_permission,

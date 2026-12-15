@@ -41,7 +41,9 @@ def signature_enabled_for_user(user) -> bool:
 
 
 def ensure_admin_user(user):
-    if getattr(user, 'role', '') != 'admin':
+    from permissions_rbac.services import user_is_super_admin
+
+    if not user_is_super_admin(user):
         raise PermissionDenied('Admin role required.')
 
 

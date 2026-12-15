@@ -133,9 +133,12 @@ def document_dataroom_page_permissions(user, document: Document, dataroom_id: st
 
 
 def user_can_preview_document(user, document_id: str) -> bool:
+    from documents.models import Document
     from featuregates.services import documents_enabled_for_user
 
     if documents_enabled_for_user(user):
+        return True
+    if Document.objects.filter(id=document_id, created_by_id=user.id).exists():
         return True
     return user_has_dataroom_document_permission(user, document_id, PERM_FILE_VIEW)
 

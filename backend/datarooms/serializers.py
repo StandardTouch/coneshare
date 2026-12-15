@@ -333,6 +333,11 @@ class DataroomSerializer(serializers.ModelSerializer):
             return 'super_admin'
         collab_match = next((c for c in obj.collaborators.all() if c.user_id == user.id), None)
         if collab_match:
+            from permissions_rbac.services import get_collaborator_dataroom_role
+
+            role = get_collaborator_dataroom_role(user, obj)
+            if role:
+                return role.slug
             return 'collaborator'
         org_role = getattr(user, 'organization_role', None)
         if org_role and obj.organization_id == user.organization_id:
@@ -619,6 +624,11 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
             return 'super_admin'
         collab_match = next((c for c in obj.collaborators.all() if c.user_id == user.id), None)
         if collab_match:
+            from permissions_rbac.services import get_collaborator_dataroom_role
+
+            role = get_collaborator_dataroom_role(user, obj)
+            if role:
+                return role.slug
             return 'collaborator'
         org_role = getattr(user, 'organization_role', None)
         if org_role and obj.organization_id == user.organization_id:

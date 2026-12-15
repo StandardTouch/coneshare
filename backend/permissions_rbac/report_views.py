@@ -160,7 +160,7 @@ class AdminUserAccessReportView(APIView):
         user_q = (request.query_params.get('user') or '').strip()
         dataroom_q = (request.query_params.get('dataroom') or '').strip()
         role_q = (request.query_params.get('role') or '').strip()
-        export = (request.query_params.get('format') or '').lower() == 'csv'
+        export = (request.query_params.get('export') or '').lower() == 'csv'
 
         rows = build_user_access_report(org, user_q, dataroom_q, role_q)
 

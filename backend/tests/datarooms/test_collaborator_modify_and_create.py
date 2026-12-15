@@ -53,12 +53,12 @@ class CollaboratorModifyAndCreateTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_admin_can_create_dataroom_by_default(self):
-        admin = User.objects.create_user(
+        from tests.datarooms.rbac_test_helpers import create_super_admin_user
+
+        admin = create_super_admin_user(
+            organization=self.owner.organization,
             username="admin@example.com",
             email="admin@example.com",
-            password="password",
-            role="admin",
-            organization=self.owner.organization,
         )
         self.client.force_authenticate(user=admin)
         response = self.client.post(

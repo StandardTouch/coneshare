@@ -17,7 +17,23 @@ from permissions_rbac.catalogue import (
 )
 from permissions_rbac.models import DataroomRole, DataroomRolePermission
 from permissions_rbac.seed import ensure_default_roles_for_organization
+from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
 from permissions_rbac.services import set_org_wide_role_assignments, set_dataroom_role_assignments
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+
+def create_super_admin_user(organization, **kwargs):
+    """User with Super Admin assignment (Admin Panel / full bypass)."""
+    roles = ensure_default_roles_for_organization(organization)
+    defaults = {'password': 'password', 'role': 'member', 'organization': organization}
+    defaults.update(kwargs)
+    if 'username' not in defaults and 'email' in defaults:
+        defaults['username'] = defaults['email']
+    user = User.objects.create_user(**defaults)
+    set_org_wide_role_assignments(user, [str(roles[ROLE_SLUG_SUPER_ADMIN].id)])
+    return user
 
 
 def _legacy_editor_grants():

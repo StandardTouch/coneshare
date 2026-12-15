@@ -6,7 +6,8 @@ from django.core.cache import cache
 from rest_framework import status
 
 from core.models import AppConfiguration, Organization
-from permissions_rbac.catalogue import ROLE_SLUG_MANAGER
+from permissions_rbac.catalogue import ROLE_SLUG_MEMBER, ROLE_SLUG_SUPER_ADMIN
+from permissions_rbac.services import user_is_super_admin
 from permissions_rbac.models import DataroomRole
 from permissions_rbac.seed import ensure_default_roles_for_organization
 from rolelabels.models import RoleLabel, UserRoleLabel
@@ -134,32 +135,32 @@ class TestRoleLabelOrgScoping:
 class TestAdminUserRoleLabel:
     def test_member_with_organization_role(self, admin_api_client, user, admin_user):
         ensure_default_roles_for_organization(admin_user.organization)
-        manager = DataroomRole.objects.get(organization=admin_user.organization, slug=ROLE_SLUG_MANAGER)
+        member = DataroomRole.objects.get(organization=admin_user.organization, slug=ROLE_SLUG_MEMBER)
         response = admin_api_client.patch(
             f'/api/v1/admin/users/{user.id}/',
-            {'role': 'member', 'organization_role_id': str(manager.id)},
+            {'organization_role_ids': [str(member.id)]},
             format='json',
         )
         assert response.status_code == status.HTTP_200_OK
         user.refresh_from_db()
         assert user.role == 'member'
-        assert user.organization_role_id == manager.id
-        assert response.data['organization_role']['id'] == str(manager.id)
+        assert user.organization_role_id == member.id
+        assert response.data['organization_role']['id'] == str(member.id)
 
-    def test_admin_role_clears_organization_role(self, admin_api_client, user, admin_user):
+    def test_super_admin_assignment(self, admin_api_client, user, admin_user):
         ensure_default_roles_for_organization(admin_user.organization)
-        manager = DataroomRole.objects.get(organization=admin_user.organization, slug=ROLE_SLUG_MANAGER)
-        user.organization_role = manager
-        user.save(update_fields=['organization_role'])
+        super_role = DataroomRole.objects.get(
+            organization=admin_user.organization, slug=ROLE_SLUG_SUPER_ADMIN
+        )
         response = admin_api_client.patch(
             f'/api/v1/admin/users/{user.id}/',
-            {'role': 'admin', 'organization_role_id': None},
+            {'organization_role_ids': [str(super_role.id)]},
             format='json',
         )
         assert response.status_code == status.HTTP_200_OK
         user.refresh_from_db()
-        assert user.role == 'admin'
-        assert user.organization_role_id is None
+        assert user.role == 'member'
+        assert user_is_super_admin(user)
 
 
 class TestAdminUserCreateRoleLabel:
@@ -183,8 +184,7 @@ class TestAdminUserCreateRoleLabel:
         )
         payload = self._create_payload(
             email='labeled@example.com',
-            role='member',
-            organization_role_id=str(custom.id),
+            organization_role_ids=[str(custom.id)],
         )
         response = admin_api_client.post('/api/v1/admin/users/', payload, format='json')
         assert response.status_code == status.HTTP_201_CREATED
@@ -193,12 +193,18 @@ class TestAdminUserCreateRoleLabel:
         assert user.organization_role_id == custom.id
         assert response.data['organization_role']['id'] == str(custom.id)
 
-    def test_create_admin_without_label(self, admin_api_client):
-        payload = self._create_payload(email='newadmin@example.com', role='admin')
+    def test_create_admin_without_label(self, admin_api_client, admin_user):
+        roles = ensure_default_roles_for_organization(admin_user.organization)
+        super_role = roles[ROLE_SLUG_SUPER_ADMIN]
+        payload = self._create_payload(
+            email='newadmin@example.com',
+            organization_role_ids=[str(super_role.id)],
+        )
         response = admin_api_client.post('/api/v1/admin/users/', payload, format='json')
         assert response.status_code == status.HTTP_201_CREATED
         user = User.objects.get(email='newadmin@example.com')
-        assert user.role == 'admin'
+        assert user.role == 'member'
+        assert user_is_super_admin(user)
         assert not UserRoleLabel.objects.filter(user=user).exists()
 
     def test_create_member_without_label(self, admin_api_client):
@@ -223,7 +229,7 @@ class TestAdminUserCreateRoleLabel:
         )
         response = admin_api_client.post('/api/v1/admin/users/', payload, format='json')
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'organization_role_id' in response.data
+        assert 'organization_role_ids' in response.data
 
 
 class TestAdminUserCreateInviteRoleLabel:

@@ -1988,8 +1988,12 @@ class TestShareLinkViewSet:
         Test that an organization administrator can view, PATCH, and DELETE document share links
         created by teammates within the same organization.
         """
-        user.role = 'admin'
-        user.save(update_fields=['role'])
+        from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
+        from permissions_rbac.seed import ensure_default_roles_for_organization
+        from permissions_rbac.services import set_org_wide_role_assignments
+
+        roles = ensure_default_roles_for_organization(organization)
+        set_org_wide_role_assignments(user, [str(roles[ROLE_SLUG_SUPER_ADMIN].id)])
 
         doc = Document.objects.create(organization=organization, created_by=user2, name="Teammate Doc.pdf")
         link = ShareLink.objects.create(document=doc, created_by=user2, name="Teammate Link")
@@ -3838,8 +3842,12 @@ class TestDataroomFolderDownloadView:
         """
         Test that an organization administrator can create a share link for a document where created_by is None.
         """
-        user.role = 'admin'
-        user.save(update_fields=['role'])
+        from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
+        from permissions_rbac.seed import ensure_default_roles_for_organization
+        from permissions_rbac.services import set_org_wide_role_assignments
+
+        roles = ensure_default_roles_for_organization(organization)
+        set_org_wide_role_assignments(user, [str(roles[ROLE_SLUG_SUPER_ADMIN].id)])
 
         doc = Document.objects.create(organization=organization, created_by=None, name="System Doc.pdf")
         url = '/api/v1/share-links/'

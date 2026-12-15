@@ -171,6 +171,14 @@ def _all_grants_any_dict() -> Dict[str, str]:
     return {perm: SCOPE_ANY for perm in ALL_ROLE_GRANT_PERMISSIONS}
 
 
+def super_admin_user_ids_for_organization(organization_id):
+    return UserRoleAssignment.objects.filter(
+        user__organization_id=organization_id,
+        dataroom__isnull=True,
+        role__slug=ROLE_SLUG_SUPER_ADMIN,
+    ).values_list('user_id', flat=True)
+
+
 def user_is_super_admin(user) -> bool:
     if user is None or not getattr(user, 'is_authenticated', False):
         return False
@@ -232,7 +240,20 @@ def get_effective_grants_for_dataroom(user, dataroom: Dataroom) -> Dict[str, str
     role_ids = list(idx['org_wide_role_ids']) + list(
         idx['dataroom_roles'].get(str(dataroom.id), [])
     )
-    return _role_ids_to_grants(role_ids)
+    if not role_ids:
+        collab = (
+            DataroomCollaborator.objects.filter(dataroom=dataroom, user=user)
+            .only('dataroom_role_id')
+            .first()
+        )
+        if collab and collab.dataroom_role_id:
+            role_ids = [str(collab.dataroom_role_id)]
+    grants = _role_ids_to_grants(role_ids)
+    if not grants:
+        legacy = resolve_organization_role(user)
+        if legacy:
+            grants = _load_role_grants(legacy)
+    return grants
 
 
 def get_collaborator_dataroom_role(user, dataroom: Dataroom) -> Optional[DataroomRole]:
@@ -727,6 +748,9 @@ def user_may_share_dataroom(user, dataroom) -> bool:
     if getattr(dataroom, 'created_by_id', None) == user.id:
         return True
     if user_is_super_admin(user):
+        return True
+    org_grants = get_merged_org_wide_grants(user)
+    if PERM_DATAROOM_SHARE in org_grants:
         return True
     if not user_has_dataroom_share_grant(user, dataroom):
         return False
