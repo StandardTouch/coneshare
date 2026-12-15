@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Q
 from rest_framework import mixins, status, viewsets
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -12,12 +13,20 @@ from core.permissions import IsAdmin
 User = get_user_model()
 from permissions_rbac.audit import log_permission_change
 from permissions_rbac.catalogue import (
+    LOCKED_SYSTEM_ROLE_SLUGS,
     PERMISSION_DEFINITIONS,
     PERM_CREATE_DATAROOM,
+    ROLE_SLUG_SUPER_ADMIN,
     SYSTEM_ROLE_SLUGS,
     iter_role_grant_permission_definitions,
 )
-from permissions_rbac.models import DataroomRole, DataroomRolePermission, PermissionAuditLog, SiteRolePermission
+from permissions_rbac.models import (
+    DataroomRole,
+    DataroomRolePermission,
+    PermissionAuditLog,
+    SiteRolePermission,
+    UserRoleAssignment,
+)
 from permissions_rbac.seed import ensure_default_roles_for_organization, reset_all_system_roles_for_organization
 from permissions_rbac.serializers import (
     DataroomRoleSerializer,
@@ -49,7 +58,7 @@ class AdminDataroomRoleViewSet(viewsets.ModelViewSet):
         collab = getattr(role, 'collaborator_count', None)
         if collab is None:
             collab = role.collaborators.count()
-        members = User.objects.filter(organization_role_id=role.id).count()
+        members = UserRoleAssignment.objects.filter(role=role).values('user_id').distinct().count()
         role.user_count = collab + members
         return role
 
@@ -63,10 +72,13 @@ class AdminDataroomRoleViewSet(viewsets.ModelViewSet):
         ensure_default_roles_for_organization(request.user.organization)
         queryset = self.filter_queryset(self.get_queryset())
         org_member_counts = dict(
-            User.objects.filter(organization=request.user.organization, organization_role__isnull=False)
-            .values('organization_role_id')
-            .annotate(c=Count('id'))
-            .values_list('organization_role_id', 'c')
+            UserRoleAssignment.objects.filter(
+                role__organization=request.user.organization,
+                dataroom__isnull=True,
+            )
+            .values('role_id')
+            .annotate(c=Count('user_id', distinct=True))
+            .values_list('role_id', 'c')
         )
         page = self.paginate_queryset(queryset)
         roles = page if page is not None else list(queryset)
@@ -102,6 +114,8 @@ class AdminDataroomRoleViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         role = serializer.instance
+        if role.slug in LOCKED_SYSTEM_ROLE_SLUGS:
+            raise PermissionDenied('This system role cannot be edited.')
         if role.is_system and 'slug' in serializer.validated_data:
             serializer.validated_data.pop('slug', None)
         if role.is_system and 'name' in serializer.validated_data:
@@ -120,7 +134,9 @@ class AdminDataroomRoleViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         if instance.is_system:
             return Response({'detail': 'System roles cannot be deleted.'}, status=status.HTTP_400_BAD_REQUEST)
-        if instance.collaborators.exists() or User.objects.filter(organization_role=instance).exists():
+        if instance.slug in LOCKED_SYSTEM_ROLE_SLUGS:
+            return Response({'detail': 'This system role cannot be deleted.'}, status=status.HTTP_400_BAD_REQUEST)
+        if instance.collaborators.exists() or UserRoleAssignment.objects.filter(role=instance).exists():
             return Response(
                 {'detail': 'Reassign users and collaborators before deleting this role.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -167,6 +183,11 @@ class AdminDataroomRoleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['put'], url_path='permissions')
     def set_permissions(self, request, pk=None):
         role = self.get_object()
+        if role.slug in LOCKED_SYSTEM_ROLE_SLUGS:
+            return Response(
+                {'detail': 'Permissions for this system role cannot be changed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         grants = request.data.get('grants') or []
         with transaction.atomic():
             DataroomRolePermission.objects.filter(role=role).delete()

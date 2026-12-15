@@ -116,14 +116,21 @@ def user2(organization):
 
 @pytest.fixture
 def admin_user(organization):
-    """Fixture to create an admin user."""
-    return User.objects.create_user(
+    """Fixture to create a Super Admin user (Admin Panel access)."""
+    from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
+    from permissions_rbac.seed import ensure_default_roles_for_organization
+    from permissions_rbac.services import set_org_wide_role_assignments
+
+    roles = ensure_default_roles_for_organization(organization)
+    user = User.objects.create_user(
         username="admin@example.com",
         email="admin@example.com",
         password="password",
-        role='admin',
-        organization=organization
+        role='member',
+        organization=organization,
     )
+    set_org_wide_role_assignments(user, [str(roles[ROLE_SLUG_SUPER_ADMIN].id)])
+    return user
 
 
 @pytest.fixture

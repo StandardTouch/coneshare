@@ -166,7 +166,7 @@ export function DocumentPage() {
   const inDataroomContext = Boolean(fromDataroomId);
   const drPerms = document?.dataroom_context_permissions;
   const isOwner = document?.created_by === user?.id || document?.created_by_user?.id === user?.id;
-  const isOrgAdmin = user?.role === 'admin';
+  const isOrgAdmin = user?.is_super_admin;
   const canManageWorkspace = Boolean(document && !inDataroomContext && (isOwner || isOrgAdmin));
   const canShowAnalytics = Boolean(
     document && (!inDataroomContext || drPerms?.can_see_analytics),

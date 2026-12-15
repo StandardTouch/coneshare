@@ -14,8 +14,9 @@ from permissions_rbac.models import DataroomRole, DataroomRolePermission, SiteRo
 
 
 ROLE_DISPLAY_NAMES = {
+    'super_admin': 'Super Admin',
     'admin': 'Admin',
-    'manager': 'Manager',
+    'member': 'Member',
 }
 
 

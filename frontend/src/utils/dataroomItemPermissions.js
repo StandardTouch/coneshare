@@ -47,7 +47,7 @@ function roomHasGranularUploadPerms(dataroom) {
 function legacyCollaboratorUploadAccess({ dataroom, user }) {
   return (
     isDataroomOwner(dataroom, user)
-    || user.role === 'admin'
+    || user?.is_super_admin
     || isDataroomCollaborator(dataroom, user)
   );
 }
@@ -99,7 +99,7 @@ export function canModifyDataroomItem({ item, user, dataroom }) {
   if (typeof item.can_delete === 'boolean') {
     return item.can_delete;
   }
-  if (isDataroomOwner(dataroom, user) || user.role === 'admin') {
+  if (isDataroomOwner(dataroom, user) || user?.is_super_admin) {
     return true;
   }
   if (!isDataroomCollaborator(dataroom, user)) {

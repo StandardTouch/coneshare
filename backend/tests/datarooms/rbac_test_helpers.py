@@ -12,11 +12,12 @@ from permissions_rbac.catalogue import (
     PERM_FOLDER_CREATE,
     PERM_FOLDER_DELETE,
     PERM_UPLOAD_FILES,
-    ROLE_SLUG_MANAGER,
+    ROLE_SLUG_MEMBER,
     SCOPE_OWN,
 )
 from permissions_rbac.models import DataroomRole, DataroomRolePermission
 from permissions_rbac.seed import ensure_default_roles_for_organization
+from permissions_rbac.services import set_org_wide_role_assignments, set_dataroom_role_assignments
 
 
 def _legacy_editor_grants():
@@ -68,14 +69,21 @@ def editor_role(organization):
 
 
 def add_editor_collaborator(dataroom, user, invited_by, editor_rbac_role):
-    user.organization_role = editor_rbac_role
-    user.save(update_fields=['organization_role'])
+    set_org_wide_role_assignments(user, [str(editor_rbac_role.id)])
     return DataroomCollaborator.objects.create(
         dataroom=dataroom,
         user=user,
         invited_by=invited_by,
         dataroom_role=None,
     )
+
+
+def assign_org_wide_roles(user, *roles):
+    set_org_wide_role_assignments(user, [str(r.id) for r in roles])
+
+
+def assign_dataroom_roles(user, dataroom, *roles):
+    set_dataroom_role_assignments(user, dataroom, [str(r.id) for r in roles])
 
 
 def _document(name, creator, organization):
@@ -131,7 +139,7 @@ def make_shared_dataroom(owner, editor, other_user=None, *, name='RBAC Shared Ro
 
 def manager_role(organization):
     ensure_default_roles_for_organization(organization)
-    return DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MANAGER)
+    return DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MEMBER)
 
 
 def grant_create_dataroom_on_role(role):

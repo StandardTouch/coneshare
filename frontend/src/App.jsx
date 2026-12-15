@@ -59,6 +59,10 @@ const AdminUsersPage = lazyNamed(() => import('./pages/AdminUsersPage'), 'AdminU
 const AdminUserDetailPage = lazyNamed(() => import('./pages/AdminUserDetailPage'), 'AdminUserDetailPage');
 const AdminDataroomsPage = lazyNamed(() => import('./pages/AdminDataroomsPage'), 'AdminDataroomsPage');
 const AdminRolesPage = lazyNamed(() => import('./pages/AdminRolesPage'), 'AdminRolesPage');
+const AdminUserAccessReportPage = lazyNamed(
+  () => import('./pages/AdminUserAccessReportPage'),
+  'AdminUserAccessReportPage'
+);
 const AdminRoleEditPage = lazyNamed(() => import('./pages/AdminRoleEditPage'), 'AdminRoleEditPage');
 const AdminRbacPage = lazyNamed(() => import('./pages/AdminRbacPage'), 'AdminRbacPage');
 const AdminSecurityAlertsPage = lazyNamed(() => import('./pages/AdminSecurityAlertsPage'), 'AdminSecurityAlertsPage');
@@ -203,6 +207,7 @@ function App() {
                   <Route path="/admin/branding" element={<RequireAuth adminOnly><AdminBrandingPage /></RequireAuth>} />
                   <Route path="/admin/users" element={<RequireAuth adminOnly><AdminUsersPage /></RequireAuth>} />
                   <Route path="/admin/roles" element={<RequireAuth adminOnly><AdminRolesPage /></RequireAuth>} />
+                  <Route path="/admin/user-access" element={<RequireAuth adminOnly><AdminUserAccessReportPage /></RequireAuth>} />
                   <Route path="/admin/roles/:roleId" element={<RequireAuth adminOnly><AdminRoleEditPage /></RequireAuth>} />
                   <Route path="/admin/rbac" element={<RequireAuth adminOnly><AdminRbacPage /></RequireAuth>} />
                   <Route path="/admin/users/:userId" element={<RequireAuth adminOnly><AdminUserDetailPage /></RequireAuth>} />

@@ -1,6 +1,7 @@
 import { format, formatDistanceToNow } from 'date-fns';
 import { enUS, zhCN, ru, de, fr, nl } from 'date-fns/locale';
 import i18n from '../i18n';
+import { isSuperAdmin } from '../lib/superAdmin';
 
 const localeMap = {
   'en': enUS,
@@ -82,7 +83,7 @@ export function canDeleteDataroom(dataroom, user) {
   if (typeof dataroom.current_user_permissions?.can_delete_dataroom === 'boolean') {
     return dataroom.current_user_permissions.can_delete_dataroom;
   }
-  return isDataroomOwner(dataroom, user) || user?.role === 'admin';
+  return isDataroomOwner(dataroom, user) || isSuperAdmin(user);
 }
 
 /**

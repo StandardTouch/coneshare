@@ -1050,7 +1050,7 @@ export function DataroomPage() {
   useEffect(() => {
     if (!dataroom) return;
     const isOwner = isDataroomOwner(dataroom, user);
-    const canManage = isOwner || user?.role === 'admin';
+    const canManage = isOwner || user?.is_super_admin;
     const perms = dataroom.current_user_permissions ?? {};
     const seeQna = perms.can_see_qna_tab ?? canManage;
     const seeSettings = perms.can_see_settings_tab ?? canManage;
@@ -1113,7 +1113,7 @@ export function DataroomPage() {
   const hasContent = documents.length > 0 || folders.length > 0;
   const isOwner = isDataroomOwner(dataroom, user);
   const isCollaborator = isDataroomCollaborator(dataroom, user);
-  const isOrgAdmin = user?.role === 'admin';
+  const isOrgAdmin = user?.is_super_admin;
   const canManage = isOwner || isOrgAdmin;
   const roomPermissions = dataroom?.current_user_permissions ?? {};
   const canSeeQnaTab = roomPermissions.can_see_qna_tab ?? canManage;

@@ -66,13 +66,23 @@ def build_ordered_dataroom_items(scope_rows, folders_data, documents_data):
 
 
 def is_dataroom_owner_or_admin(user, dataroom) -> bool:
+    """Dataroom owner or organization Super Admin (bypass in-room permission checks)."""
     if not user or not user.is_authenticated:
         return False
     if getattr(dataroom, 'created_by_id', None) == user.id:
         return True
-    if getattr(user, 'role', '') == 'admin' and getattr(dataroom, 'organization_id', None) == getattr(user, 'organization_id', None):
+    from permissions_rbac.services import user_is_super_admin
+
+    if (
+        user_is_super_admin(user)
+        and getattr(dataroom, 'organization_id', None) == getattr(user, 'organization_id', None)
+    ):
         return True
     return False
+
+
+def is_dataroom_owner_or_super_admin(user, dataroom) -> bool:
+    return is_dataroom_owner_or_admin(user, dataroom)
 
 
 def is_dataroom_collaborator_or_above(user, dataroom) -> bool:

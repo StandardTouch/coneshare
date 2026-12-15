@@ -121,13 +121,7 @@ class DataroomCollaboratorSerializer(serializers.ModelSerializer):
     user = DataroomCollaboratorUserSerializer(read_only=True)
     invited_by = DataroomCollaboratorUserSerializer(read_only=True)
     dataroom_role = serializers.SerializerMethodField()
-    dataroom_role_id = serializers.PrimaryKeyRelatedField(
-        queryset=DataroomRole.objects.all(),
-        source='dataroom_role',
-        required=False,
-        allow_null=True,
-        write_only=True,
-    )
+    dataroom_roles = serializers.SerializerMethodField()
 
     class Meta:
         model = DataroomCollaborator
@@ -137,7 +131,7 @@ class DataroomCollaboratorSerializer(serializers.ModelSerializer):
             'user',
             'role',
             'dataroom_role',
-            'dataroom_role_id',
+            'dataroom_roles',
             'invited_by',
             'created_at',
             'updated_at',
@@ -148,17 +142,35 @@ class DataroomCollaboratorSerializer(serializers.ModelSerializer):
             'user',
             'role',
             'dataroom_role',
+            'dataroom_roles',
             'invited_by',
             'created_at',
             'updated_at',
         ]
 
-    @extend_schema_field(serializers.DictField())
+    def _room_roles(self, obj):
+        from permissions_rbac.models import UserRoleAssignment
+
+        return list(
+            UserRoleAssignment.objects.filter(user_id=obj.user_id, dataroom_id=obj.dataroom_id)
+            .select_related('role')
+            .order_by('role__name')
+        )
+
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_dataroom_role(self, obj):
-        if not obj.dataroom_role_id:
+        assignments = self._room_roles(obj)
+        if not assignments:
             return None
-        role = obj.dataroom_role
+        role = assignments[0].role
         return {'id': str(role.id), 'slug': role.slug, 'name': role.name}
+
+    @extend_schema_field(serializers.ListField(child=serializers.DictField()))
+    def get_dataroom_roles(self, obj):
+        return [
+            {'id': str(row.role.id), 'slug': row.role.slug, 'name': row.role.name}
+            for row in self._room_roles(obj)
+        ]
 
 
 class DataroomAddCollaboratorSerializer(serializers.Serializer):
@@ -175,6 +187,11 @@ class DataroomAddCollaboratorSerializer(serializers.Serializer):
         help_text="Single user email to add as a collaborator."
     )
     dataroom_role_id = serializers.CharField(required=False, allow_blank=True, default='')
+    dataroom_role_ids = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        default=list,
+    )
 
     def validate(self, data):
         user_ids = data.get('user_ids', [])
@@ -310,15 +327,12 @@ class DataroomSerializer(serializers.ModelSerializer):
         user = request.user
         if obj.created_by_id == user.id:
             return 'owner'
-        if getattr(user, 'role', '') == 'admin' and obj.organization_id == user.organization_id:
-            return 'admin'
+        from permissions_rbac.services import user_is_super_admin
+
+        if user_is_super_admin(user) and obj.organization_id == user.organization_id:
+            return 'super_admin'
         collab_match = next((c for c in obj.collaborators.all() if c.user_id == user.id), None)
         if collab_match:
-            if collab_match.dataroom_role_id and collab_match.dataroom_role:
-                return collab_match.dataroom_role.slug
-            org_role = getattr(user, 'organization_role', None)
-            if org_role:
-                return org_role.slug
             return 'collaborator'
         org_role = getattr(user, 'organization_role', None)
         if org_role and obj.organization_id == user.organization_id:
@@ -599,15 +613,12 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
         user = request.user
         if obj.created_by_id == user.id:
             return 'owner'
-        if getattr(user, 'role', '') == 'admin' and obj.organization_id == user.organization_id:
-            return 'admin'
+        from permissions_rbac.services import user_is_super_admin
+
+        if user_is_super_admin(user) and obj.organization_id == user.organization_id:
+            return 'super_admin'
         collab_match = next((c for c in obj.collaborators.all() if c.user_id == user.id), None)
         if collab_match:
-            if collab_match.dataroom_role_id and collab_match.dataroom_role:
-                return collab_match.dataroom_role.slug
-            org_role = getattr(user, 'organization_role', None)
-            if org_role:
-                return org_role.slug
             return 'collaborator'
         org_role = getattr(user, 'organization_role', None)
         if org_role and obj.organization_id == user.organization_id:
