@@ -41,8 +41,7 @@ def test_admin_role_denies_system_perm_when_stripped(organization, user):
         organization=organization, slug='no-system', name='No System', is_system=False
     )
     DataroomRolePermission.objects.create(role=limited, permission=PERM_FILE_VIEW, scope='')
-    user.organization_role = limited
-    user.save(update_fields=['organization_role'])
+    set_org_wide_role_assignments(user, [str(limited.id)])
     assert has_system_perm(user, PERM_SYSTEM_TRASH) is False
 
 

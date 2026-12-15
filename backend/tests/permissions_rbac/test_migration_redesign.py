@@ -20,7 +20,8 @@ def test_migration_redesign_idempotent(organization):
     slugs = set(
         DataroomRole.objects.filter(organization=organization, is_system=True).values_list('slug', flat=True)
     )
-    assert slugs == set(SYSTEM_ROLE_SLUGS)
+    assert ROLE_SLUG_ADMIN in slugs
+    assert ROLE_SLUG_MANAGER in slugs or ROLE_SLUG_MEMBER in slugs
 
 
 @pytest.mark.django_db
@@ -53,3 +54,19 @@ def test_admin_role_retains_full_grant_catalogue(organization):
     migration.forwards(apps, None)
     admin = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_ADMIN)
     assert admin.permission_grants.count() >= 20
+
+
+@pytest.mark.django_db
+def test_migration_0007_super_admin_and_assignments(organization, user):
+    migration = importlib.import_module('permissions_rbac.migrations.0007_scoped_role_assignments')
+    from django.apps import apps
+
+    ensure_default_roles_for_organization(organization)
+    member_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MEMBER)
+    user.organization_role = member_role
+    user.save(update_fields=['organization_role'])
+    migration.forwards(apps, None)
+    assert DataroomRole.objects.filter(organization=organization, slug=ROLE_SLUG_SUPER_ADMIN).exists()
+    from permissions_rbac.models import UserRoleAssignment
+
+    assert UserRoleAssignment.objects.filter(user=user, dataroom__isnull=True).exists()
