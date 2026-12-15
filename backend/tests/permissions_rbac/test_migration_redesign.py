@@ -4,7 +4,7 @@ import importlib
 import pytest
 
 from core.models import Organization, User
-from permissions_rbac.catalogue import ROLE_SLUG_ADMIN, ROLE_SLUG_MANAGER, SYSTEM_ROLE_SLUGS
+from permissions_rbac.catalogue import ROLE_SLUG_ADMIN, ROLE_SLUG_MANAGER, ROLE_SLUG_MEMBER, ROLE_SLUG_SUPER_ADMIN
 from permissions_rbac.models import DataroomFolderRoleRule, DataroomRole
 from permissions_rbac.seed import ensure_default_roles_for_organization
 
