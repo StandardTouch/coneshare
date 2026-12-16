@@ -15,6 +15,9 @@ vi.mock('../../services/api', () => ({
   transferAdminDataroomOwnership: vi.fn(),
   getAdminEligibleCollaborators: vi.fn(),
   getAdminDataroomCollaborators: vi.fn(),
+  getDataroomRoleOptions: vi.fn(),
+  addAdminDataroomCollaborators: vi.fn(),
+  removeAdminDataroomCollaborator: vi.fn(),
 }));
 
 vi.mock('../../contexts/UserProvider', () => ({
@@ -127,6 +130,12 @@ describe('AdminDataroomsPage', () => {
     api.getAdminEligibleCollaborators.mockResolvedValue({
       data: [{ id: 'usr-3', name: 'Carol Danvers', email: 'carol@example.com' }],
     });
+    api.getAdminDataroomCollaborators.mockResolvedValue({
+      data: { owner: mockDatarooms[0].owner, collaborators: [] },
+    });
+    api.getDataroomRoleOptions.mockResolvedValue({ data: [] });
+    api.addAdminDataroomCollaborators.mockResolvedValue({ data: [] });
+    api.removeAdminDataroomCollaborator.mockResolvedValue({});
   });
 
   it('renders overview KPI cards and datarooms table', async () => {

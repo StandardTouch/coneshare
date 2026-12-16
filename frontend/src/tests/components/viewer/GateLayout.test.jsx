@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { GateLayout } from '../../../components/viewer/GateLayout';
+import { BRAND_CONFIG } from '../../../lib/brandConfig';
 import '../../../i18n';
 
 describe('GateLayout', () => {
@@ -18,13 +19,13 @@ describe('GateLayout', () => {
       </GateLayout>
     );
 
-    expect(screen.getAllByText('Coneshare')[0]).toBeInTheDocument();
+    expect(screen.getAllByText(BRAND_CONFIG.name)[0]).toBeInTheDocument();
     expect(screen.queryByText('Vault')).not.toBeInTheDocument();
     expect(screen.getByText('Secure File Share')).toBeInTheDocument();
     expect(screen.queryByText('SECURE PORTAL ACCESS')).not.toBeInTheDocument();
     expect(screen.getByTestId('child-content')).toBeInTheDocument();
     expect(screen.getByText('Bob Manager')).toBeInTheDocument();
-    expect(screen.getByText('About Coneshare')).toBeInTheDocument();
+    expect(screen.getByText(`About ${BRAND_CONFIG.name}`)).toBeInTheDocument();
   });
 
   it('renders custom badgeText when explicitly provided', () => {

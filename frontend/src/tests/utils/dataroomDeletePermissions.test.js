@@ -7,7 +7,7 @@ import {
 const dataroom = { id: 'dr1', created_by: { id: 'owner1' } };
 const owner = { id: 'owner1', role: 'member' };
 const collab = { id: 'collab1', role: 'member' };
-const admin = { id: 'admin1', role: 'admin' };
+const superAdmin = { id: 'admin1', role: 'member', is_super_admin: true };
 
 describe('dataroomDeletePermissions', () => {
   it('respects API can_delete when provided', () => {
@@ -50,11 +50,11 @@ describe('dataroomDeletePermissions', () => {
     ).toBe(true);
   });
 
-  it('allows org admin regardless of uploader', () => {
+  it('allows Super Admin regardless of uploader', () => {
     expect(
       canRemoveDataroomItem({
         item: { id: '1', type: 'document', created_by: { id: 'owner1' } },
-        user: admin,
+        user: superAdmin,
         dataroom,
       })
     ).toBe(true);

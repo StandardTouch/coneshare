@@ -272,6 +272,7 @@ describe('AdminUsersPage', () => {
         role: 'member',
         is_active: true,
         custom_file_size_quota_mb: 250,
+        organization_role_ids: [],
         organization_role_id: null,
         role_label_id: null,
       });
@@ -312,6 +313,7 @@ describe('AdminUsersPage', () => {
         role: 'member',
         is_active: true,
         custom_file_size_quota_mb: null,
+        organization_role_ids: [],
         organization_role_id: null,
         role_label_id: null,
       });
@@ -366,7 +368,8 @@ describe('AdminUsersPage', () => {
         password: 'supersecret',
         role: 'member',
         custom_file_size_quota_mb: 300,
-        organization_role_id: 'role-manager',
+        organization_role_ids: [],
+        organization_role_id: null,
         role_label_id: null,
         send_invite: false,
       });

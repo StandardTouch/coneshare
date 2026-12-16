@@ -28,8 +28,8 @@ vi.mock('react-router-dom', async () => {
 
 describe('DataroomsPage', () => {
     const mockDatarooms = [
-        { id: 'dr1', name: 'Dataroom One', created_at: '2023-01-01T12:00:00Z', can_rename: true },
-        { id: 'dr2', name: 'Dataroom Two', created_at: '2023-01-02T12:00:00Z', can_rename: true },
+        { id: 'dr1', name: 'Dataroom One', created_by: 'u1', created_at: '2023-01-01T12:00:00Z', can_rename: true },
+        { id: 'dr2', name: 'Dataroom Two', created_by: 'u1', created_at: '2023-01-02T12:00:00Z', can_rename: true },
     ];
 
     beforeEach(() => {

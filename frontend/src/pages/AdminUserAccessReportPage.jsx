@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -29,7 +28,6 @@ function SummaryBadges({ summary }) {
 }
 
 export function AdminUserAccessReportPage() {
-  const { t } = useTranslation();
   const [rows, setRows] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filters, setFilters] = useState({ user: '', dataroom: '', role: '' });
@@ -119,48 +117,70 @@ export function AdminUserAccessReportPage() {
               </tr>
             </thead>
             <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="p-4 text-center text-muted-foreground text-sm">
+                    No rows
+                  </td>
+                </tr>
+              )}
               {rows.map((row, idx) => {
                 const key = `${row.user_id}-${row.dataroom_id || 'none'}-${idx}`;
                 const isOpen = expanded[key];
+                const permissionLabels = row.permission_labels || [];
                 return (
-                  <tr key={key} className="border-t align-top">
-                    <td className="p-3">
-                      <div className="font-medium">{row.name || row.email}</div>
-                      <div className="text-xs text-muted-foreground">{row.email}</div>
-                    </td>
-                    <td className="p-3">{row.dataroom_name || '—'}</td>
-                    <td className="p-3 text-xs">
-                      {(row.roles || []).map((r) => (
-                        <div key={`${r.id}-${r.scope}`}>
-                          {r.name}
-                          <span className="text-muted-foreground">
-                            {r.scope === 'all_datarooms' ? ' (all datarooms)' : ' (room)'}
-                          </span>
-                        </div>
-                      ))}
-                    </td>
-                    <td className="p-3">
-                      <SummaryBadges summary={row.effective_summary} />
-                    </td>
-                    <td className="p-3">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="text-xs"
-                        onClick={() => setExpanded((e) => ({ ...e, [key]: !isOpen }))}
-                      >
-                        {isOpen ? 'Hide' : 'Details'}
-                      </Button>
-                    </td>
-                  </tr>
+                  <Fragment key={key}>
+                    <tr className="border-t align-top">
+                      <td className="p-3">
+                        <div className="font-medium">{row.name || row.email}</div>
+                        <div className="text-xs text-muted-foreground">{row.email}</div>
+                      </td>
+                      <td className="p-3">{row.dataroom_name || '—'}</td>
+                      <td className="p-3 text-xs">
+                        {(row.roles || []).map((r) => (
+                          <div key={`${r.id}-${r.scope}`}>
+                            {r.name}
+                            <span className="text-muted-foreground">
+                              {r.scope === 'all_datarooms' ? ' (all datarooms)' : ' (room)'}
+                            </span>
+                          </div>
+                        ))}
+                      </td>
+                      <td className="p-3">
+                        <SummaryBadges summary={row.effective_summary} />
+                      </td>
+                      <td className="p-3">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-xs"
+                          onClick={() => setExpanded((e) => ({ ...e, [key]: !isOpen }))}
+                        >
+                          {isOpen ? 'Hide' : 'Details'}
+                        </Button>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-t bg-muted/20">
+                        <td colSpan={5} className="p-3 text-xs text-muted-foreground">
+                          {permissionLabels.length ? (
+                            <ul className="list-disc space-y-0.5 pl-4">
+                              {permissionLabels.map((label) => (
+                                <li key={label}>{label}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span>No granular permissions</span>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
-          {isOpen && rows.length === 0 && (
-            <p className="p-4 text-center text-muted-foreground text-sm">No rows</p>
-          )}
         </div>
       )}
     </div>

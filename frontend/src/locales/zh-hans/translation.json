@@ -45,7 +45,8 @@
     "showAllFolders": "展开全部 {{count}} 个文件夹",
     "showLess": "收起",
     "showingCount": "显示前 {{count}} 个",
-    "actionsFor": "{{name}} 的操作选项"
+    "actionsFor": "{{name}} 的操作选项",
+    "page": "Page"
   },
   "dashboard": {
     "title": "仪表盘",
@@ -145,7 +146,9 @@
     "qnaSubtitle": "允许访问者通过此链接提问。",
     "qnaDisabledForDataroom": "此资料室已禁用问答。",
     "linkCreated": "链接创建成功。",
-    "linkUpdated": "链接更新成功。"
+    "linkUpdated": "链接更新成功。",
+    "allowPrint": "Allow printing",
+    "allowPrintSubtitle": "Hides print and blocks browser printing. Screenshots can't be prevented; use a watermark for extra protection."
   },
   "qna": {
     "title": "问答",
@@ -209,7 +212,8 @@
     "usedQuota": "已用 {{size}}",
     "unlimited": "无限制",
     "toggleSidebar": "切换侧边栏",
-    "pressToToggleSidebar": "按 ] 键切换侧边栏"
+    "pressToToggleSidebar": "按 ] 键切换侧边栏",
+    "signatures": "Signatures"
   },
   "settings": {
     "title": "用户设置",
@@ -330,7 +334,9 @@
     "setPasswordFailed": "Could not set your password.",
     "inviteLinkInvalid": "This invite link is invalid or has expired.",
     "backToSignIn": "Back to sign in",
-    "passwordSetSignInPrompt": "Your password is set. Sign in with your new credentials."
+    "passwordSetSignInPrompt": "Your password is set. Sign in with your new credentials.",
+    "inviteLinkExpired": "This invite link has expired.",
+    "inviteLinkUsed": "This invite link has already been used."
   },
   "documents": {
     "title": "文档",
@@ -879,7 +885,8 @@
     "loading": "加载中...",
     "restrictedConfidential": "机密受限",
     "bannerGallery": "交互式横幅画廊",
-    "goToSlide": "前往第 {{number}} 张幻灯片"
+    "goToSlide": "前往第 {{number}} 张幻灯片",
+    "printDisabledNotice": "Printing is disabled for this document."
   },
   "viewSessions": {
     "unknownLocation": "未知位置",
@@ -1176,7 +1183,30 @@
       "NEXT_CLOUD_CLIENT_ID": "Nextcloud 集成的 Client ID。",
       "NEXT_CLOUD_CLIENT_SECRET": "Nextcloud 集成的 Client Secret。",
       "ENABLE_PUBLIC_SIGNUP": "开启支持邮箱验证的公共用户注册通道。",
-      "FLATTEN_WATERMARKED_DOWNLOADS": "若启用，带水印的 PDF 下载将被平铺栅格化处理 (转为 JPEG 后重新合成 PDF) 以防水印被剥离。"
+      "FLATTEN_WATERMARKED_DOWNLOADS": "若启用，带水印的 PDF 下载将被平铺栅格化处理 (转为 JPEG 后重新合成 PDF) 以防水印被剥离。",
+      "ESIGN_ENABLED": "Enable electronic signature feature. When OFF, all esign UI is hidden and all esign API endpoints return 404/403.",
+      "ROLE_LABELS_ENABLED": "Enable custom display role labels in the admin panel. When OFF, role label UI and API endpoints are hidden.",
+      "AUTOMATION_ENABLED": "Enable automation rules (admin-only). When OFF, automation UI and API endpoints are hidden.",
+      "API_KEYS_ENABLED": "Enable API keys and MCP setup (admin-only). When OFF, MCP/API key UI is hidden and cs_live_ Bearer requests are rejected; JWT and normal browsing keep working.",
+      "FILE_REQUESTS_ENABLED": "Enable file request collections and public upload links. When OFF, file request UI and anonymous upload URLs are blocked.",
+      "SWAGGER_ENABLED": "Enable OpenAPI schema and Swagger/ReDoc documentation. When OFF, those URLs return 404."
+    },
+    "groupFeatures": "Features",
+    "groupFeaturesHelp": "Enable or disable product features for this deployment.",
+    "roles": {
+      "nav": "Roles",
+      "title": "Roles",
+      "subtitle": "Manage organization roles and permissions. Roles apply to users across every dataroom.",
+      "addRole": "Add role",
+      "name": "Name",
+      "description": "Description",
+      "users": "Users",
+      "systemRole": "System",
+      "createSuccess": "Role created.",
+      "updateSuccess": "Role updated.",
+      "deleteSuccess": "Role deleted.",
+      "deleteTitle": "Delete role?",
+      "deleteDescription": "This cannot be undone. Roles assigned to users must be reassigned first."
     }
   },
   "uploads": {
@@ -1202,7 +1232,10 @@
     "exportCount_other": "导出 ({{count}})",
     "exportSuccess": "文件导出请求发起成功。",
     "loadConnectionsFailed": "加载已关联存储账号失败。",
-    "loadFoldersFailed": "加载文件夹失败，请重试。"
+    "loadFoldersFailed": "加载文件夹失败，请重试。",
+    "pickerModeNotice": "Click the export button below to choose a destination folder in Google Drive.",
+    "selectingFolder": "Selecting folder...",
+    "selectFolder": "Select Destination Folder"
   },
   "cloudImport": {
     "title": "从 {{provider}} 导入",
@@ -1211,7 +1244,17 @@
     "retry": "重试",
     "back": "返回",
     "import": "导入",
-    "importStarted": "已开始导入“{{name}}”。它很快会显示在您的文档列表中。"
+    "importStarted": "已开始导入“{{name}}”。它很快会显示在您的文档列表中。",
+    "pickerDescription": "Select a file to import from {{provider}}",
+    "pickerModeNotice": "Click the button below to open the Google Drive file picker and select a file to import.",
+    "openPicker": "Open {{provider}} Picker",
+    "pickerNotReady": "Google Drive Picker is still loading. Please try again in a moment.",
+    "pickerFailed": "Failed to open Google Drive Picker. Please try again.",
+    "reconnectRequired": "Your Google Drive authorization has expired. Please reconnect your account in Settings.",
+    "noConnection": "No cloud connection selected.",
+    "importing": "Importing...",
+    "loading": "Loading...",
+    "selectFile": "Select a File"
   },
   "errors": {
     "googleDriveTokenExpired": "无法访问 Google Drive。您的授权令牌可能已过期或已被撤销。请重新连接您的账户。",
@@ -1251,7 +1294,151 @@
   },
   "esign": {
     "viewer": {
-      "resizeField": "调整字段大小"
+      "resizeField": "调整字段大小",
+      "loadFailed": "Could not load the PDF document",
+      "pageJump": "Page number",
+      "go": "Go",
+      "jumpToLastPage": "Jump to last page"
+    },
+    "title": "E-Signatures",
+    "tabs": {
+      "sentByMe": "Sent by Me",
+      "awaitingMySignature": "Awaiting My Signature"
+    },
+    "status": {
+      "draft": "Draft",
+      "sent": "Sent",
+      "in_progress": "In Progress",
+      "completed": "Completed",
+      "declined": "Declined",
+      "cancelled": "Cancelled",
+      "expired": "Expired"
+    },
+    "signerStatus": {
+      "pending": "Pending",
+      "sent": "Sent",
+      "viewed": "Viewed",
+      "otp_verified": "OTP Verified",
+      "signed": "Signed",
+      "declined": "Declined"
+    },
+    "fieldType": {
+      "signature": "Signature",
+      "initials": "Initials",
+      "date_signed": "Date Signed",
+      "full_name": "Full Name",
+      "text": "Text"
+    },
+    "request": {
+      "createNew": "Create New Request",
+      "noRequests": "No signature requests found",
+      "document": "Document",
+      "signers": "signer(s)",
+      "signed": "signed",
+      "yourStatus": "Your Status",
+      "created": "Created",
+      "confirmCancel": "Are you sure you want to cancel this signature request?"
+    },
+    "action": {
+      "viewSign": "View & Sign",
+      "viewDocument": "View Document",
+      "sendReminder": "Send Reminder",
+      "cancel": "Cancel",
+      "decline": "Decline",
+      "submit": "Submit Signature",
+      "confirmDecline": "Confirm Decline",
+      "requestSignature": "Request Signature"
+    },
+    "create": {
+      "title": "Create Signature Request",
+      "placeFields": "Place Signature Fields",
+      "requestTitle": "Request Title",
+      "titlePlaceholder": "e.g., Employment Contract",
+      "titleRequired": "Title is required",
+      "message": "Message to Signers",
+      "messagePlaceholder": "Add a message for the signers...",
+      "signers": "Signers",
+      "signersRequired": "At least one signer is required",
+      "selectAllSigners": "Please select a user for each signer",
+      "addSigner": "Add Signer",
+      "noSigners": "No signers added yet",
+      "selectUser": "Select user...",
+      "signingOrder": "Signing Order",
+      "parallel": "Parallel",
+      "parallelDesc": "All signers receive email at once",
+      "sequential": "Sequential",
+      "sequentialDesc": "Next signer notified after previous completes",
+      "expiresIn": "Expires In",
+      "selectSigner": "Select Signer",
+      "dragInstruction": "Drag fields onto the document to place them",
+      "pdfPagePlaceholder": "PDF Page {{page}}",
+      "fieldsPlaced": "{{count}} field(s) placed",
+      "fields": "field(s)",
+      "noFieldsPlaced": "Please place at least one field",
+      "saveAndSend": "Save & Send",
+      "requestCreated": "Signature request created",
+      "fieldsSaveFailed": "Failed to save fields",
+      "createFailed": "Failed to create request"
+    },
+    "otp": {
+      "verificationRequired": "Verification Required",
+      "request": "Request Verification Code",
+      "enterCode": "Enter 6-digit code",
+      "verify": "Verify",
+      "resend": "Resend Code",
+      "sent": "Verification code sent to your email",
+      "verified": "Verification successful",
+      "sendFailed": "Failed to send verification code",
+      "verifyFailed": "Invalid verification code"
+    },
+    "readyToSign": "You're verified and ready to sign",
+    "document": {
+      "preview": "Document Preview",
+      "pdfViewerPlaceholder": "PDF Viewer will be displayed here",
+      "downloadOriginal": "Download original PDF",
+      "downloadFailed": "Could not download the document"
+    },
+    "fields": {
+      "toSign": "Fields to Sign",
+      "clickToFill": "Click to fill",
+      "filled": "Filled",
+      "enterValue": "Enter value for this field"
+    },
+    "signature": {
+      "drawSignature": "Draw Your Signature",
+      "drawInitials": "Draw Your Initials",
+      "typeSignature": "Type Your Signature",
+      "typeInitials": "Type Your Initials",
+      "typeName": "Enter Your Name",
+      "typeText": "Enter Text",
+      "drawInstruction": "Use your mouse or touch screen to draw",
+      "clear": "Clear",
+      "enterYourName": "Enter your name",
+      "enterInitials": "Enter your initials",
+      "enterFullName": "Enter your full name",
+      "enterText": "Enter text",
+      "fontStyle": "Font Style",
+      "previewAppears": "Preview will appear here",
+      "arabicDetected": "Arabic detected - using Amiri font"
+    },
+    "decline": {
+      "title": "Decline to Sign",
+      "reasonPlaceholder": "Please provide a reason for declining (optional)"
+    },
+    "success": {
+      "signed": "Document signed successfully",
+      "declined": "Response recorded",
+      "cancelled": "Signature request cancelled",
+      "reminderSent": "Reminder sent successfully"
+    },
+    "error": {
+      "loadFailed": "Failed to load signing data",
+      "notFound": "Signature request not found",
+      "submitFailed": "Failed to submit signature",
+      "declineFailed": "Failed to record response",
+      "cancelFailed": "Failed to cancel request",
+      "reminderFailed": "Failed to send reminder",
+      "otpRequired": "Please verify your identity with OTP first"
     }
   }
 }

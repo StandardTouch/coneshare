@@ -10,6 +10,8 @@ vi.mock('../../../services/api', () => ({
   getEligibleCollaborators: vi.fn(),
   addDataroomCollaborators: vi.fn(),
   removeDataroomCollaborator: vi.fn(),
+  getDataroomRoleOptions: vi.fn(),
+  updateDataroomCollaboratorRoles: vi.fn(),
   getAdminDataroomCollaborators: vi.fn(),
   getAdminEligibleCollaborators: vi.fn(),
   addAdminDataroomCollaborators: vi.fn(),
@@ -84,6 +86,27 @@ describe('ManageCollaboratorsDialog', () => {
     });
 
     api.removeAdminDataroomCollaborator.mockResolvedValue({});
+
+    api.getDataroomRoleOptions.mockResolvedValue({
+      data: [{ id: 'role-collab', name: 'Collaborator', slug: 'collaborator' }],
+    });
+    api.updateDataroomCollaboratorRoles.mockResolvedValue({ data: {} });
+  });
+
+  it('renders without error when opened (smoke)', async () => {
+    render(
+      <ManageCollaboratorsDialog
+        isOpen={true}
+        onOpenChange={vi.fn()}
+        dataroom={{ ...mockDataroom, storage_version: 2 }}
+        onCollaboratorsUpdated={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText('Manage Collaborators')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.getDataroomRoleOptions).toHaveBeenCalledWith('dr_123');
+    });
   });
 
   it('renders owner and current collaborators list', async () => {
