@@ -1,12 +1,34 @@
 """Scoped user role assignments, Super Admin, Manager -> Member."""
-from django.db import migrations, models
+import core.fields
 import django.db.models.deletion
+from django.db import migrations, models
+
+from core.fields import generate_ulid
 
 
 ROLE_SLUG_SUPER_ADMIN = 'super_admin'
 ROLE_SLUG_ADMIN = 'admin'
 ROLE_SLUG_MEMBER = 'member'
 ROLE_SLUG_MANAGER = 'manager'
+
+
+def _ensure_user_role_assignment(Assignment, *, user_id, role_id, dataroom_id):
+    """Idempotent insert; historical models do not run BaseModel/ULIDField save hooks."""
+    if dataroom_id is None:
+        if Assignment.objects.filter(
+            user_id=user_id, role_id=role_id, dataroom__isnull=True
+        ).exists():
+            return
+    elif Assignment.objects.filter(
+        user_id=user_id, role_id=role_id, dataroom_id=dataroom_id
+    ).exists():
+        return
+    Assignment.objects.create(
+        id=generate_ulid(),
+        user_id=user_id,
+        role_id=role_id,
+        dataroom_id=dataroom_id,
+    )
 
 
 def forwards(apps, schema_editor):
@@ -77,7 +99,8 @@ def forwards(apps, schema_editor):
 
         for user in User.objects.filter(organization_id=org.id).iterator():
             if getattr(user, 'role', '') == 'admin':
-                UserRoleAssignment.objects.get_or_create(
+                _ensure_user_role_assignment(
+                    UserRoleAssignment,
                     user_id=user.id,
                     role_id=super_role.id,
                     dataroom_id=None,
@@ -87,7 +110,8 @@ def forwards(apps, schema_editor):
                 role_id = user.organization_role_id
                 if manager_role and role_id == manager_role.id:
                     role_id = member_role.id
-                UserRoleAssignment.objects.get_or_create(
+                _ensure_user_role_assignment(
+                    UserRoleAssignment,
                     user_id=user.id,
                     role_id=role_id,
                     dataroom_id=None,
@@ -97,7 +121,8 @@ def forwards(apps, schema_editor):
             dataroom__organization_id=org.id,
             dataroom_role_id__isnull=False,
         ).iterator():
-            UserRoleAssignment.objects.get_or_create(
+            _ensure_user_role_assignment(
+                UserRoleAssignment,
                 user_id=collab.user_id,
                 role_id=collab.dataroom_role_id,
                 dataroom_id=collab.dataroom_id,
@@ -111,6 +136,7 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    atomic = True
 
     dependencies = [
         ('datarooms', '0008_dataroomcollaborator_dataroom_role'),
@@ -122,7 +148,18 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='UserRoleAssignment',
             fields=[
-                ('id', models.CharField(editable=False, max_length=26, primary_key=True, serialize=False)),
+                (
+                    'id',
+                    core.fields.ULIDField(
+                        default=core.fields.generate_ulid,
+                        editable=False,
+                        max_length=26,
+                        primary_key=True,
+                        serialize=False,
+                        unique=True,
+                        validators=[core.fields.validate_ulid],
+                    ),
+                ),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 (
