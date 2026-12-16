@@ -30,7 +30,6 @@ import { Progress } from '../components/ui/Progress';
 import { Pagination } from '../components/ui/Pagination';
 import { formatBytes } from '../lib/formatters';
 import { cn } from '../lib/utils';
-import { useBranding } from '../contexts/BrandingProvider';
 import { RoleMultiSelect } from '../components/admin/RoleSelect';
 import { buildRolePayload, displayRoleName, orgRoleIdsFromUser } from '../lib/adminOrgRoles';
 

@@ -18,7 +18,7 @@ class Command(BaseCommand):
         org, _ = Organization.objects.get_or_create(name='Default Organization')
         roles = ensure_default_roles_for_organization(org)
         admin_role = roles['admin']
-        manager_role = roles['manager']
+        member_role = roles['member']
 
         limited, _ = DataroomRole.objects.get_or_create(
             organization=org,
@@ -50,7 +50,7 @@ class Command(BaseCommand):
             return user
 
         admin = ensure_user('admin@coneshare.com', role_site='admin', org_role=None, is_admin=True)
-        manager = ensure_user('manager@coneshare.com', role_site='member', org_role=manager_role)
+        manager = ensure_user('manager@coneshare.com', role_site='member', org_role=member_role)
         limited_user = ensure_user('limited@coneshare.com', role_site='member', org_role=limited)
 
         owner = User.objects.filter(email='test@coneshare.com', organization=org).first() or admin

@@ -52,6 +52,6 @@ export function selectableOrgRoles(orgRoles) {
   return (orgRoles || []).filter((r) => r.slug !== 'super_admin' || true);
 }
 
-export function rolesForUserMultiSelect(orgRoles, user) {
+export function rolesForUserMultiSelect(orgRoles, _user) {
   return orgRoles || [];
 }
