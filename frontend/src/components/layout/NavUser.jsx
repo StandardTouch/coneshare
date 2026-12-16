@@ -90,7 +90,7 @@ function NavUser() {
             </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
-        {user?.role == 'admin' && (
+        {user?.is_super_admin && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => navigate("/admin/settings")}>

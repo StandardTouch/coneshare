@@ -284,9 +284,15 @@ class AdminUserViewSet(viewsets.ModelViewSet):
         # Status / Role / Dataroom filter
         status_filter = self.request.query_params.get('status', 'all').strip().lower()
         if status_filter == 'admin':
-            queryset = queryset.filter(role='admin')
+            from permissions_rbac.services import super_admin_user_ids_for_organization
+
+            queryset = queryset.filter(id__in=super_admin_user_ids_for_organization(user.organization_id))
         elif status_filter == 'member':
-            queryset = queryset.filter(role='member')
+            from permissions_rbac.services import super_admin_user_ids_for_organization
+
+            queryset = queryset.exclude(
+                id__in=super_admin_user_ids_for_organization(user.organization_id)
+            )
         elif status_filter == 'inactive':
             queryset = queryset.filter(is_active=False)
         elif status_filter == 'dataroom_participant':
@@ -337,28 +343,37 @@ class AdminUserViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         was_active = instance.is_active
 
-        new_role = serializer.validated_data.get('role', instance.role)
         new_is_active = serializer.validated_data.get('is_active', instance.is_active)
+        from permissions_rbac.services import user_is_super_admin, super_admin_user_ids_for_organization
 
-        # These checks only apply when an active admin is being demoted or deactivated.
-        if instance.role == 'admin':
-            is_demoting = new_role != 'admin'
-            is_deactivating = instance.is_active and new_is_active is False
+        was_super = user_is_super_admin(instance)
+        demote_roles = '_organization_role_ids' in serializer.validated_data
+        if demote_roles:
+            new_ids = serializer.validated_data.get('_organization_role_ids', serializers.empty)
+            from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
+            from permissions_rbac.models import DataroomRole
 
-            if is_demoting or is_deactivating:
-                active_admins = User.objects.filter(
-                    organization=instance.organization,
-                    role='admin',
-                    is_active=True
-                )
-                if active_admins.count() == 1 and active_admins.first() == instance:
-                    raise serializers.ValidationError({
-                        "detail": "Cannot demote or deactivate the last active admin of the organization."
-                    })
-                if instance == self.request.user:
-                    raise serializers.ValidationError({
-                        "detail": "Admins cannot demote or deactivate their own account."
-                    })
+            super_role = DataroomRole.objects.filter(
+                organization=instance.organization, slug=ROLE_SLUG_SUPER_ADMIN
+            ).first()
+            will_be_super = (
+                super_role
+                and new_ids is not serializers.empty
+                and str(super_role.id) in [str(r) for r in (new_ids or [])]
+            )
+        else:
+            will_be_super = was_super
+
+        if was_super and not will_be_super:
+            if instance == self.request.user:
+                raise serializers.ValidationError({
+                    "detail": "Super Admins cannot demote or deactivate their own account."
+                })
+        if was_super and instance.is_active and new_is_active is False:
+            if instance == self.request.user:
+                raise serializers.ValidationError({
+                    "detail": "Super Admins cannot demote or deactivate their own account."
+                })
 
         with transaction.atomic():
             user = serializer.save()
@@ -369,18 +384,27 @@ class AdminUserViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
 
         # These checks only apply when an active admin is being deleted.
-        if instance.role == 'admin':
-            active_admins = User.objects.filter(
-                organization=instance.organization,
-                role='admin',
-                is_active=True
+        from permissions_rbac.services import user_is_super_admin, super_admin_user_ids_for_organization
+
+        if user_is_super_admin(instance):
+            remaining = (
+                User.objects.filter(
+                    id__in=super_admin_user_ids_for_organization(instance.organization_id),
+                    is_active=True,
+                )
+                .exclude(pk=instance.pk)
+                .count()
             )
-            if active_admins.count() == 1 and active_admins.first() == instance:
-                return Response({"detail": "Cannot delete the last active admin of the organization."},
-                                status=status.HTTP_400_BAD_REQUEST)
+            if remaining == 0:
+                return Response(
+                    {"detail": "Cannot delete the last active Super Admin of the organization."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             if instance == request.user:
-                return Response({"detail": "Admins cannot delete their own account."},
-                                status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {"detail": "Super Admins cannot delete their own account."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         with transaction.atomic():
             blacklist_all_user_tokens(instance)

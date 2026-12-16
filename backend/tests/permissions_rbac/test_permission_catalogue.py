@@ -12,13 +12,13 @@ from permissions_rbac.catalogue import (
     PERM_SYSTEM_SIGNATURE,
     PERM_SYSTEM_TRASH,
     ROLE_SLUG_ADMIN,
-    ROLE_SLUG_MANAGER,
+    ROLE_SLUG_MEMBER,
     SCOPED_DATAROOM_PERMISSIONS,
     default_grants_for_role_slug,
 )
 from permissions_rbac.models import DataroomRole, DataroomRolePermission
 from permissions_rbac.seed import ensure_default_roles_for_organization, reset_all_system_roles_for_organization
-from permissions_rbac.services import has_perm, has_system_perm
+from permissions_rbac.services import has_perm, has_system_perm, set_org_wide_role_assignments
 
 
 @pytest.mark.django_db
@@ -41,8 +41,7 @@ def test_admin_role_denies_system_perm_when_stripped(organization, user):
         organization=organization, slug='no-system', name='No System', is_system=False
     )
     DataroomRolePermission.objects.create(role=limited, permission=PERM_FILE_VIEW, scope='')
-    user.organization_role = limited
-    user.save(update_fields=['organization_role'])
+    set_org_wide_role_assignments(user, [str(limited.id)])
     assert has_system_perm(user, PERM_SYSTEM_TRASH) is False
 
 
@@ -56,9 +55,9 @@ def test_admin_template_includes_all_system(organization):
 
 
 @pytest.mark.django_db
-def test_manager_template_excludes_system_by_default(organization):
+def test_member_template_excludes_system_by_default(organization):
     ensure_default_roles_for_organization(organization)
-    mgr = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MANAGER)
+    mgr = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MEMBER)
     granted = {g.permission for g in mgr.permission_grants.all()}
     assert PERM_SYSTEM_SIGNATURE not in granted
     assert PERM_DATAROOM_CREATE in granted

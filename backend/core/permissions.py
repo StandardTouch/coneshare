@@ -4,10 +4,12 @@ from core.models import APIKey
 
 class IsAdmin(permissions.BasePermission):
     """
-    Allows access only to admin users.
+    Allows access only to Super Admin users (Admin Panel).
     """
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and getattr(request.user, 'role', '') == 'admin')
+        from permissions_rbac.services import user_is_super_admin
+
+        return bool(request.user and request.user.is_authenticated and user_is_super_admin(request.user))
 
 
 class APIKeyTierPermission(permissions.BasePermission):

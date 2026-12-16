@@ -1152,7 +1152,8 @@ def test_run_pdftotext_timeout():
 
 
 @pytest.mark.django_db
-def test_prepare_pages_data_watermark_suppression(user):
+@patch('documents.views.fileserver_client.generate_download_url', return_value='http://example.com/page.png')
+def test_prepare_pages_data_watermark_suppression(mock_download_url, user):
     document = Document.objects.create(
         organization=user.organization,
         created_by=user,

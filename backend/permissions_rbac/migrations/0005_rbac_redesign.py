@@ -5,6 +5,7 @@ from django.db import migrations
 from permissions_rbac.catalogue import (
     LEGACY_PERMISSION_MAP,
     RETIRED_GLOBAL_FEATURE_KEYS,
+    ROLE_SLUG_MEMBER,
     ROLE_SLUG_MANAGER,
     SYSTEM_ROLE_SLUGS,
     default_grants_for_role_slug,
@@ -52,7 +53,7 @@ def forwards(apps, schema_editor):
                 slug=slug,
                 defaults={'name': display, 'description': '', 'is_system': True},
             )
-            if slug == ROLE_SLUG_MANAGER:
+            if slug in (ROLE_SLUG_MANAGER, ROLE_SLUG_MEMBER):
                 manager_by_org[org.id] = role
             default = default_grants_for_role_slug(slug)
             DataroomRolePermission.objects.filter(role_id=role.id).delete()

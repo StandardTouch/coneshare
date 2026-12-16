@@ -105,7 +105,10 @@ ALL_DATAROOM_PERMISSIONS: List[str] = [
 
 ALL_ROLE_GRANT_PERMISSIONS: List[str] = ALL_SYSTEM_PERMISSIONS + ALL_DATAROOM_PERMISSIONS
 
+ROLE_SLUG_SUPER_ADMIN = 'super_admin'
 ROLE_SLUG_ADMIN = 'admin'
+ROLE_SLUG_MEMBER = 'member'
+# Legacy slug migrated to member in 0007
 ROLE_SLUG_MANAGER = 'manager'
 
 # Deprecated slugs removed in migration
@@ -114,9 +117,12 @@ ROLE_SLUG_CONTRIBUTOR = 'contributor'
 ROLE_SLUG_EDITOR = 'editor'
 
 SYSTEM_ROLE_SLUGS = (
+    ROLE_SLUG_SUPER_ADMIN,
     ROLE_SLUG_ADMIN,
-    ROLE_SLUG_MANAGER,
+    ROLE_SLUG_MEMBER,
 )
+
+LOCKED_SYSTEM_ROLE_SLUGS = frozenset({ROLE_SLUG_SUPER_ADMIN})
 
 SCOPED_DATAROOM_PERMISSIONS: Set[str] = {
     PERM_DATAROOM_EDIT,
@@ -268,15 +274,36 @@ def _all_grants_any() -> Dict[str, Optional[str]]:
 
 
 def default_grants_for_role_slug(slug: str) -> Dict[str, Optional[str]]:
-    if slug == ROLE_SLUG_ADMIN:
+    if slug in (ROLE_SLUG_SUPER_ADMIN, ROLE_SLUG_ADMIN):
         return _all_grants_any()
-    if slug == ROLE_SLUG_MANAGER:
+    if slug in (ROLE_SLUG_MEMBER, ROLE_SLUG_MANAGER):
         grants = _all_grants_any()
-        # Manager defaults: full dataroom access but no system administration unless granted
         for perm in ALL_SYSTEM_PERMISSIONS:
             grants.pop(perm, None)
         return grants
     return {}
+
+
+# Client-facing summary buckets for access reports
+REPORT_ACTION_VIEW = 'view'
+REPORT_ACTION_DOWNLOAD = 'download'
+REPORT_ACTION_UPLOAD = 'upload'
+REPORT_ACTION_DELETE = 'delete'
+REPORT_ACTION_SHARE = 'share'
+
+REPORT_ACTION_PERMISSIONS = {
+    REPORT_ACTION_VIEW: (PERM_FILE_VIEW,),
+    REPORT_ACTION_DOWNLOAD: (PERM_FILE_DOWNLOAD,),
+    REPORT_ACTION_UPLOAD: (
+        PERM_UPLOAD_FILES,
+        PERM_UPLOAD_FOLDER,
+        PERM_UPLOAD_ADD_FROM_CONTENT,
+        PERM_UPLOAD_FROM_DRIVE,
+        PERM_FOLDER_CREATE,
+    ),
+    REPORT_ACTION_DELETE: (PERM_FILE_DELETE, PERM_FOLDER_DELETE),
+    REPORT_ACTION_SHARE: (PERM_DATAROOM_SHARE, PERM_FILE_CREATE_SHARE_LINK),
+}
 
 
 # Legacy site-role table (unused; creation is granted on org roles).

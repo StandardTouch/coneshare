@@ -24,7 +24,7 @@ export function canRemoveDataroomItem({ item, user, dataroom }) {
   if (typeof item.can_modify === 'boolean') {
     return item.can_modify;
   }
-  if (isDataroomOwner(dataroom, user) || user.role === 'admin') {
+  if (isDataroomOwner(dataroom, user) || user?.is_super_admin) {
     return true;
   }
   if (!isDataroomCollaborator(dataroom, user)) {

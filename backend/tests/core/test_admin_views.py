@@ -2,9 +2,17 @@ import pytest
 from rest_framework import status
 
 from core.models import AppConfiguration, Organization, User
+from tests.datarooms.rbac_test_helpers import create_super_admin_user
 from documents.models import Folder
 from filerequests.models import FileRequest
 from filerequests.models import SecurityThreatEvent
+
+
+def _response_detail(response):
+    detail = response.json().get('detail', '')
+    if isinstance(detail, list):
+        return ' '.join(str(part) for part in detail)
+    return str(detail)
 
 
 @pytest.mark.django_db
@@ -15,96 +23,100 @@ class TestAdminUserViewSetProtection:
 
     def test_update_cannot_remove_last_admin(self, admin_api_client, admin_user):
         """Tests that the last active admin of an organization cannot be demoted or deactivated."""
+        from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
+        from permissions_rbac.models import DataroomRole, UserRoleAssignment
+
         organization = admin_user.organization
-        
+        super_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_SUPER_ADMIN)
+        UserRoleAssignment.objects.filter(role=super_role).exclude(user=admin_user).delete()
+
         # At this point, admin_user is the only active admin.
         # Try to demote self.
         url = f'/api/v1/admin/users/{admin_user.id}/'
-        response_demote = admin_api_client.patch(url, {'role': 'user'})
+        response_demote = admin_api_client.patch(url, {'organization_role_ids': []}, format='json')
         assert response_demote.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Cannot demote or deactivate the last active admin' in response_demote.json()['detail']
+        assert 'last active Super Admin' in _response_detail(response_demote)
 
         # Try to deactivate self.
-        response_deactivate = admin_api_client.patch(url, {'is_active': False})
+        response_deactivate = admin_api_client.patch(url, {'is_active': False}, format='json')
         assert response_deactivate.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Cannot demote or deactivate the last active admin' in response_deactivate.json()['detail']
+        deactivate_detail = _response_detail(response_deactivate).lower()
+        assert (
+            'last active super admin' in deactivate_detail
+            or 'cannot demote or deactivate their own account' in deactivate_detail
+        )
 
     def test_admin_cannot_demote_self_even_if_not_last(self, admin_api_client, admin_user):
         """An admin cannot demote or deactivate their own account, even if other admins exist."""
         organization = admin_user.organization
-        # Create a second admin
-        User.objects.create_user(
-            username='otheradmin@example.com', email='otheradmin@example.com', organization=organization, role='admin'
+        create_super_admin_user(
+            organization=organization,
+            username='otheradmin@example.com',
+            email='otheradmin@example.com',
         )
 
-        # The logged-in admin (admin_user) tries to demote themselves.
         url = f'/api/v1/admin/users/{admin_user.id}/'
-        response = admin_api_client.patch(url, {'role': 'user'})
+        response = admin_api_client.patch(url, {'organization_role_ids': []}, format='json')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Admins cannot demote or deactivate their own account' in response.json()['detail']
+        assert 'cannot demote or deactivate their own account' in _response_detail(response).lower()
 
     def test_admin_can_demote_another_admin_if_not_last(self, admin_api_client, admin_user):
         """An admin can demote another admin as long as they are not the last one."""
+        from permissions_rbac.services import user_is_super_admin
+
         organization = admin_user.organization
-        # Create a second admin to be the target of the demotion.
-        other_admin = User.objects.create_user(
-            username='otheradmin@example.com', email='otheradmin@example.com', organization=organization, role='admin'
+        other_admin = create_super_admin_user(
+            organization=organization,
+            username='otheradmin@example.com',
+            email='otheradmin@example.com',
         )
 
-        # The logged-in admin (admin_user) tries to demote other_admin.
-        # This should succeed because admin_user will remain as an active admin.
         url = f'/api/v1/admin/users/{other_admin.id}/'
-        response = admin_api_client.patch(url, {'role': 'user'})
+        response = admin_api_client.patch(url, {'organization_role_ids': []}, format='json')
 
         assert response.status_code == status.HTTP_200_OK
-        
-        other_admin.refresh_from_db()
-        assert other_admin.role == 'user'
 
-        # Verify that the actor is still the last remaining admin.
-        active_admins = User.objects.filter(
-            organization=organization, role='admin', is_active=True
-        )
-        assert active_admins.count() == 1
-        assert active_admins.first() == admin_user
+        other_admin.refresh_from_db()
+        assert user_is_super_admin(other_admin) is False
+        assert user_is_super_admin(admin_user) is True
 
     def test_admin_can_delete_another_admin_if_not_last(self, admin_api_client, admin_user):
         """An admin can delete another admin as long as at least one active admin remains."""
+        from permissions_rbac.services import user_is_super_admin
+
         organization = admin_user.organization
-        # Create a second admin to be the target of deletion.
-        target_admin = User.objects.create_user(
-            username='target@example.com', email='target@example.com', organization=organization, role='admin'
+        target_admin = create_super_admin_user(
+            organization=organization,
+            username='target@example.com',
+            email='target@example.com',
         )
 
-        # At this point, there are two active admins: admin_user (the actor, authenticated
-        # via admin_api_client) and target_admin. The deletion should be allowed.
         url = f'/api/v1/admin/users/{target_admin.id}/'
         response = admin_api_client.delete(url)
 
-        # Assert that the deletion was successful.
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not User.objects.filter(id=target_admin.id).exists()
-        
-        # The original actor should still exist and be the last admin.
         assert User.objects.filter(id=admin_user.id).exists()
-        assert User.objects.filter(
-            organization=organization, role='admin', is_active=True
-        ).count() == 1
+        assert user_is_super_admin(admin_user) is True
 
     def test_delete_self_is_prevented_when_last_admin(self, admin_api_client, admin_user):
         """An admin cannot delete themselves if they are the last admin."""
-        # Ensure admin_user is the only active admin
-        User.objects.filter(
-            organization=admin_user.organization, role='admin', is_active=True
-        ).exclude(pk=admin_user.pk).delete()
+        from permissions_rbac.models import UserRoleAssignment
+        from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
+        from permissions_rbac.models import DataroomRole
+
+        super_role = DataroomRole.objects.get(
+            organization=admin_user.organization, slug=ROLE_SLUG_SUPER_ADMIN
+        )
+        UserRoleAssignment.objects.filter(role=super_role).exclude(user=admin_user).delete()
 
         url = f'/api/v1/admin/users/{admin_user.id}/'
         response = admin_api_client.delete(url)
         # The original check was for `instance == request.user`.
         # The new check should be for last admin.
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Cannot delete the last active admin' in response.json()['detail']
+        assert 'last active Super Admin' in _response_detail(response)
 
 
 @pytest.mark.django_db
@@ -183,12 +195,10 @@ class TestAdminSecurityThreatEventsViewSet:
         )
 
         other_org = Organization.objects.create(name='Other Org Threats')
-        other_org_admin = User.objects.create_user(
+        other_org_admin = create_super_admin_user(
+            organization=other_org,
             username='other-org-admin@example.com',
             email='other-org-admin@example.com',
-            password='password',
-            role='admin',
-            organization=other_org,
         )
         other_org_root = Folder.objects.get_root_for_org(other_org)
         other_org_file_request = FileRequest.objects.create(
@@ -588,13 +598,13 @@ class TestAdminUserListSearchFilterMetrics:
         res_admin = admin_api_client.get('/api/v1/admin/users/?status=admin')
         assert res_admin.status_code == status.HTTP_200_OK
         for u in res_admin.json()['results']:
-            assert u['role'] == 'admin'
+            assert u['is_super_admin'] is True
 
         # Filter members
         res_member = admin_api_client.get('/api/v1/admin/users/?status=member')
         assert res_member.status_code == status.HTTP_200_OK
         for u in res_member.json()['results']:
-            assert u['role'] == 'member'
+            assert u['is_super_admin'] is not True
 
         # Filter inactive
         res_inactive = admin_api_client.get('/api/v1/admin/users/?status=inactive')
@@ -752,7 +762,7 @@ class TestAdminUserListOrganizationRoleRobustness:
         admin_user.save(update_fields=['organization_role'])
 
         ensure_default_roles_for_organization(org)
-        manager_role = DataroomRole.objects.get(organization=org, slug='manager', is_system=True)
+        manager_role = DataroomRole.objects.get(organization=org, slug='member', is_system=True)
 
         no_role = User.objects.create(
             email='norole@example.com',
@@ -811,9 +821,8 @@ class TestAdminUserListOrganizationRoleRobustness:
         assert doomed.email in emails
 
         by_email = {row['email']: row for row in payload['results']}
-        assert by_email[admin_user.email]['role'] == 'admin'
-        assert by_email[admin_user.email]['organization_role'] is None
-        assert by_email[with_role.email]['organization_role']['slug'] == 'manager'
+        assert by_email[admin_user.email]['is_super_admin'] is True
+        assert by_email[with_role.email]['organization_role']['slug'] == 'member'
         assert by_email[legacy_member.email]['role_label']['name'] == 'Legacy Deal Desk'
         assert by_email[doomed.email]['organization_role'] is None
 

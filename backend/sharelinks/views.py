@@ -675,7 +675,9 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         # 2. Dataroom links: visible to the room owner, or to collaborators and organization admins
         #    whose role includes dataroom_share.
         # 3. Org Admins: Can oversee all document links across their organization.
-        if user_has_dataroom_share_grant(user) and getattr(user, 'role', '') == 'admin':
+        from permissions_rbac.services import user_is_super_admin
+
+        if user_has_dataroom_share_grant(user) and user_is_super_admin(user):
             dataroom_link_filter = Q(dataroom__organization_id=user.organization_id)
         elif user_has_dataroom_share_grant(user):
             collaborator_rooms = DataroomCollaborator.objects.filter(user=user).values('dataroom_id')
@@ -683,7 +685,8 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         else:
             dataroom_link_filter = Q(dataroom__created_by=user)
         base_filter = Q(document__isnull=False, created_by=user) | dataroom_link_filter
-        if getattr(user, 'role', '') == 'admin' and getattr(user, 'organization_id', None):
+
+        if user_is_super_admin(user) and getattr(user, 'organization_id', None):
             base_filter |= Q(document__organization_id=user.organization_id)
 
         return ShareLink.objects.filter(base_filter).distinct().prefetch_related('dataroom_settings')
@@ -691,23 +694,27 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         instance = self.get_object()
         user = self.request.user
-        is_admin = getattr(user, 'role', '') == 'admin' and instance.organization_id == user.organization_id
+        from permissions_rbac.services import user_is_super_admin
+
+        is_super = user_is_super_admin(user) and instance.organization_id == user.organization_id
         if instance.dataroom_id:
             if not user_may_mutate_dataroom_share_link(user, instance):
                 raise PermissionDenied("You do not have permission to update this share link.")
         else:
-            if instance.created_by_id != user.id and not is_admin:
+            if instance.created_by_id != user.id and not is_super:
                 raise PermissionDenied("You do not have permission to update this share link.")
         serializer.save()
 
     def perform_destroy(self, instance):
         user = self.request.user
-        is_admin = getattr(user, 'role', '') == 'admin' and instance.organization_id == user.organization_id
+        from permissions_rbac.services import user_is_super_admin
+
+        is_super = user_is_super_admin(user) and instance.organization_id == user.organization_id
         if instance.dataroom_id:
             if not user_may_mutate_dataroom_share_link(user, instance):
                 raise PermissionDenied("You do not have permission to delete this share link.")
         else:
-            if instance.created_by_id != user.id and not is_admin:
+            if instance.created_by_id != user.id and not is_super:
                 raise PermissionDenied("You do not have permission to delete this share link.")
         instance.delete()
 

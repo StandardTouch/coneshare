@@ -10,7 +10,7 @@ from documents.models import Document, DocumentVersion
 from permissions_rbac.catalogue import (
     ROLE_SLUG_CONTRIBUTOR,
     ROLE_SLUG_EDITOR,
-    ROLE_SLUG_MANAGER,
+    ROLE_SLUG_MEMBER,
     ROLE_SLUG_VIEWER,
 )
 from permissions_rbac.services import has_perm
@@ -91,11 +91,12 @@ def _legacy_role(organization, slug):
 
 
 def _assign(room, target_user, slug, invited_by):
+    from permissions_rbac.services import set_org_wide_role_assignments
+
     role = DataroomRole.objects.filter(organization=room.organization, slug=slug).first()
     if role is None:
         role = _legacy_role(room.organization, slug)
-    target_user.organization_role = role
-    target_user.save(update_fields=['organization_role'])
+    set_org_wide_role_assignments(target_user, [str(role.id)])
     DataroomCollaborator.objects.create(
         dataroom=room,
         user=target_user,
@@ -168,7 +169,7 @@ class TestRoleActionMatrix:
             password='password123',
             organization=organization,
         )
-        _assign(rbac_room, manager, ROLE_SLUG_MANAGER, user)
+        _assign(rbac_room, manager, ROLE_SLUG_MEMBER, user)
         client = APIClient()
         client.force_authenticate(user=manager)
         with patch('documents.fileserver.fileserver_client.generate_upload_url', return_value='http://upload'):
@@ -391,7 +392,7 @@ class TestRolePermissionMatrix:
             password='password123',
             organization=organization,
         )
-        _assign(rbac_room, manager, ROLE_SLUG_MANAGER, user)
+        _assign(rbac_room, manager, ROLE_SLUG_MEMBER, user)
         assert has_perm(manager, 'upload', rbac_room) is True
 
     def test_owner_has_full_delete_on_others_content(self, user, organization, rbac_room, rbac_roles):

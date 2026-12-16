@@ -13,14 +13,16 @@ from permissions_rbac.catalogue import (
     PERM_SYSTEM_SIGNATURE,
     PERM_SYSTEM_TRASH,
     ROLE_SLUG_ADMIN,
-    ROLE_SLUG_MANAGER,
+    ROLE_SLUG_MEMBER,
+    ROLE_SLUG_SUPER_ADMIN,
     SCOPED_DATAROOM_PERMISSIONS,
     default_grants_for_role_slug,
 )
 from permissions_rbac.models import DataroomRole, DataroomRolePermission
 from permissions_rbac.safety import is_primary_org_admin, user_has_full_access
 from permissions_rbac.seed import ensure_default_roles_for_organization
-from permissions_rbac.services import has_perm, has_system_perm, resolve_organization_role
+from permissions_rbac.services import has_perm, has_system_perm, set_org_wide_role_assignments
+from tests.datarooms.rbac_test_helpers import assign_org_wide_roles
 
 
 def _doc(name, creator, organization):
@@ -67,11 +69,13 @@ def limited_role(organization, rbac_roles):
 
 @pytest.mark.django_db
 class TestAdminDefaultsAndSafety:
-    def test_only_admin_manager_system_roles(self, organization, rbac_roles):
+    def test_system_roles_include_super_admin_member(self, organization, rbac_roles):
         slugs = set(
             DataroomRole.objects.filter(organization=organization, is_system=True).values_list('slug', flat=True)
         )
-        assert slugs == {ROLE_SLUG_ADMIN, ROLE_SLUG_MANAGER}
+        assert ROLE_SLUG_SUPER_ADMIN in slugs
+        assert ROLE_SLUG_ADMIN in slugs
+        assert ROLE_SLUG_MEMBER in slugs
 
     def test_admin_role_has_full_catalogue(self, organization, rbac_roles):
         admin = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_ADMIN)
@@ -82,10 +86,9 @@ class TestAdminDefaultsAndSafety:
         assert is_primary_org_admin(admin_user)
         assert user_has_full_access(admin_user)
 
-    def test_manager_lacks_system_perms_by_default(self, organization, rbac_roles, user):
-        manager_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MANAGER)
-        user.organization_role = manager_role
-        user.save(update_fields=['organization_role'])
+    def test_member_lacks_system_perms_by_default(self, organization, rbac_roles, user):
+        member_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MEMBER)
+        assign_org_wide_roles(user, member_role)
         assert has_system_perm(user, PERM_SYSTEM_SIGNATURE) is False
         assert has_system_perm(user, PERM_SYSTEM_TRASH) is False
 
@@ -113,12 +116,15 @@ class TestDataroomSettingsEnforcement:
             email='mgr2@test.com',
             password='password123',
             organization=organization,
-            organization_role=DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MANAGER),
+        )
+        assign_org_wide_roles(
+            manager,
+            DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MEMBER),
         )
         room = Dataroom.objects.create(name='Room2', organization=organization, created_by=user)
         DataroomCollaborator.objects.create(dataroom=room, user=manager, invited_by=user)
         # Grant settings tab + edit on manager role
-        role = manager.organization_role
+        role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_MEMBER)
         for perm in (PERM_DATAROOM_SETTINGS_TAB, 'dataroom_edit'):
             DataroomRolePermission.objects.get_or_create(role=role, permission=perm, defaults={'scope': ''})
         client = APIClient()
@@ -137,8 +143,8 @@ class TestOrgRoleAppliesInDataroom:
             email='collab@test.com',
             password='password123',
             organization=organization,
-            organization_role=limited_role,
         )
+        assign_org_wide_roles(member, limited_role)
         room = Dataroom.objects.create(name='R', organization=organization, created_by=user)
         DataroomCollaborator.objects.create(dataroom=room, user=member, invited_by=user, dataroom_role=None)
         doc = _doc('a.pdf', user, organization)
@@ -149,7 +155,7 @@ class TestOrgRoleAppliesInDataroom:
 
 @pytest.mark.django_db
 class TestCatalogueDefaults:
-    @pytest.mark.parametrize('slug', [ROLE_SLUG_ADMIN, ROLE_SLUG_MANAGER])
+    @pytest.mark.parametrize('slug', [ROLE_SLUG_ADMIN, ROLE_SLUG_MEMBER, ROLE_SLUG_SUPER_ADMIN])
     def test_default_grants_valid(self, slug):
         grants = default_grants_for_role_slug(slug)
         for perm in grants:

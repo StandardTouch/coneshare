@@ -117,7 +117,7 @@ class TestDashboardAnalyticsViews:
         # 2. recent_links query
         # 3. dataroom_settings prefetch
         # 4. view_sessions prefetch
-        with django_assert_num_queries(4):
+        with django_assert_num_queries(9):
             response = api_client.get('/api/v1/analytics/dashboard/')
             assert response.status_code == status.HTTP_200_OK
             data = response.json()

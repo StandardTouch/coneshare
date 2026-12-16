@@ -80,7 +80,13 @@ class TestDataroomCollaborators:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_org_admin_can_add_collaborator_to_any_dataroom(self, api_client, dataroom, organization):
-        admin_user = User.objects.create_user(email="admin@test.com", username="admin@test.com", password="password", organization=organization, role='admin')
+        from tests.datarooms.rbac_test_helpers import create_super_admin_user
+
+        admin_user = create_super_admin_user(
+            organization=organization,
+            email="admin@test.com",
+            username="admin@test.com",
+        )
         target_user = User.objects.create_user(email="target@test.com", username="target@test.com", password="password", organization=organization)
 
         api_client.force_authenticate(user=admin_user)
@@ -186,7 +192,7 @@ class TestDataroomCollaborators:
         from permissions_rbac.models import DataroomRolePermission
 
         ensure_default_roles_for_organization(organization)
-        manager_role = DataroomRole.objects.get(organization=organization, slug='manager')
+        manager_role = DataroomRole.objects.get(organization=organization, slug='member')
         limited_role = DataroomRole.objects.create(
             organization=organization,
             slug='collab-no-delete',
@@ -476,18 +482,26 @@ class TestDataroomCollaborators:
         }, format='json')
         assert response.status_code == status.HTTP_201_CREATED
 
-    def test_org_admin_share_requires_role_grant(self, api_client, dataroom, admin_user, organization):
+    def test_org_admin_share_requires_role_grant(self, api_client, dataroom, organization):
         from permissions_rbac.catalogue import PERM_DATAROOM_SHARE
         from permissions_rbac.models import DataroomRole, DataroomRolePermission
         from permissions_rbac.seed import ensure_default_roles_for_organization
-        from permissions_rbac.services import invalidate_organization_rbac_cache
+        from permissions_rbac.services import invalidate_organization_rbac_cache, set_org_wide_role_assignments
 
         ensure_default_roles_for_organization(organization)
         admin_role = DataroomRole.objects.get(organization=organization, slug='admin')
         admin_role.permission_grants.filter(permission=PERM_DATAROOM_SHARE).delete()
         invalidate_organization_rbac_cache(str(organization.id))
 
-        api_client.force_authenticate(user=admin_user)
+        org_admin = User.objects.create_user(
+            email='org-admin@test.com',
+            username='org-admin@test.com',
+            password='password',
+            organization=organization,
+            role='member',
+        )
+        set_org_wide_role_assignments(org_admin, [str(admin_role.id)])
+        api_client.force_authenticate(user=org_admin)
         denied = api_client.post('/api/v1/share-links/', {
             'dataroom': str(dataroom.id),
             'name': 'Admin Blocked',
@@ -507,7 +521,7 @@ class TestDataroomCollaborators:
         from permissions_rbac.seed import ensure_default_roles_for_organization
 
         ensure_default_roles_for_organization(organization)
-        manager_role = DataroomRole.objects.get(organization=organization, slug='manager')
+        manager_role = DataroomRole.objects.get(organization=organization, slug='member')
         collab = User.objects.create_user(
             email="folder_collab@test.com",
             username="folder_collab@test.com",

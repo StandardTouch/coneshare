@@ -61,8 +61,10 @@ def get_document_queryset_for_user(user):
       1) Documents they created within their organization.
       2) Documents included in any active Dataroom where they are an Owner or Collaborator.
     """
+    from permissions_rbac.services import user_is_super_admin
+
     base_qs = Document.objects.active().filter(organization=user.organization)
-    if getattr(user, 'role', '') == 'admin':
+    if user_is_super_admin(user):
         return base_qs
 
     from permissions_rbac.services import collaborator_viewable_document_ids
@@ -982,7 +984,9 @@ class DocumentViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        if serializer.instance.created_by != self.request.user and getattr(self.request.user, 'role', '') != 'admin':
+        from permissions_rbac.services import user_is_super_admin
+
+        if serializer.instance.created_by != self.request.user and not user_is_super_admin(self.request.user):
             raise PermissionDenied("You do not have permission to modify this document.")
         document = serializer.save()
         touch_folder_ancestors(document.folder)
@@ -1015,7 +1019,9 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         document = self.get_object()
-        if document.created_by != request.user and getattr(request.user, 'role', '') != 'admin':
+        from permissions_rbac.services import user_is_super_admin
+
+        if document.created_by != request.user and not user_is_super_admin(request.user):
             raise PermissionDenied("You do not have permission to delete this document.")
         soft_delete_document(document, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)

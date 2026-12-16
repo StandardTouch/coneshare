@@ -77,9 +77,13 @@ def member_client(gated_member):
 
 @pytest.mark.django_db
 class TestAdminOnlyFeatures:
-    def test_member_forbidden_on_api_keys_and_automations(self, api_client):
-        assert api_client.get(reverse('api-key-list')).status_code == status.HTTP_403_FORBIDDEN
-        assert api_client.get('/api/v1/automations/').status_code == status.HTTP_403_FORBIDDEN
+    def test_member_forbidden_on_api_keys_and_automations(self, user2, organization):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user2)
+        assert client.get(reverse('api-key-list')).status_code == status.HTTP_403_FORBIDDEN
+        assert client.get('/api/v1/automations/').status_code == status.HTTP_403_FORBIDDEN
 
     def test_primary_admin_allowed_on_api_keys_and_automations(self, admin_api_client, admin_user):
         ensure_default_roles_for_organization(admin_user.organization)
@@ -114,13 +118,16 @@ class TestAutomationRbac:
         admin_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_ADMIN)
         admin_role.permission_grants.filter(permission=PERM_SYSTEM_AUTOMATION).delete()
         invalidate_organization_rbac_cache(str(organization.id))
+        from permissions_rbac.services import set_org_wide_role_assignments
+
         secondary_admin = User.objects.create_user(
             username='secondary-admin@test.com',
             email='secondary-admin@test.com',
             password='password',
             organization=organization,
-            role='admin',
+            role='member',
         )
+        set_org_wide_role_assignments(secondary_admin, [str(admin_role.id)])
         client = APIClient()
         client.force_authenticate(user=secondary_admin)
         assert client.get('/api/v1/automations/').status_code == status.HTTP_403_FORBIDDEN
@@ -128,15 +135,19 @@ class TestAutomationRbac:
     def test_automation_200_with_role_grant(self, organization, admin_user):
         from rest_framework.test import APIClient
 
+        from permissions_rbac.services import set_org_wide_role_assignments
+
         ensure_default_roles_for_organization(organization)
+        admin_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_ADMIN)
         invalidate_organization_rbac_cache(str(organization.id))
         secondary_admin = User.objects.create_user(
             username='secondary-admin-ok@test.com',
             email='secondary-admin-ok@test.com',
             password='password',
             organization=organization,
-            role='admin',
+            role='member',
         )
+        set_org_wide_role_assignments(secondary_admin, [str(admin_role.id)])
         client = APIClient()
         client.force_authenticate(user=secondary_admin)
         assert client.get('/api/v1/automations/').status_code == status.HTTP_200_OK
@@ -150,13 +161,16 @@ class TestApiKeysRbac:
         admin_role = DataroomRole.objects.get(organization=organization, slug=ROLE_SLUG_ADMIN)
         admin_role.permission_grants.filter(permission=PERM_SYSTEM_API_KEYS).delete()
         invalidate_organization_rbac_cache(str(organization.id))
+        from permissions_rbac.services import set_org_wide_role_assignments
+
         secondary_admin = User.objects.create_user(
             username='no-keys-admin@test.com',
             email='no-keys-admin@test.com',
             password='password',
             organization=organization,
-            role='admin',
+            role='member',
         )
+        set_org_wide_role_assignments(secondary_admin, [str(admin_role.id)])
         client = APIClient()
         client.force_authenticate(user=secondary_admin)
         assert client.get(reverse('api-key-list')).status_code == status.HTTP_403_FORBIDDEN

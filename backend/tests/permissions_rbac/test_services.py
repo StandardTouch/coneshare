@@ -77,7 +77,7 @@ class TestHasPermRoles:
         ensure_default_roles_for_organization(organization)
         res = admin_api_client.get('/api/v1/admin/rbac/roles/matrix/')
         assert res.status_code == status.HTTP_200_OK
-        assert any(r['slug'] == 'manager' for r in res.data['roles'])
+        assert any(r['slug'] in ('member', 'manager') for r in res.data['roles'])
 
 
 @pytest.mark.skip(reason='Per-folder access rules were removed in the RBAC redesign.')

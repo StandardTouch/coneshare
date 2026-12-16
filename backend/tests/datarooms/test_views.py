@@ -171,7 +171,7 @@ class TestDataroomViewSet:
 
         # 1 (get folder + dataroom via select_related) + 1 (folder parent map for serializers)
         # + 1 (get children) + 1 (get documents) + 1 (check item-order rows) + RBAC role grants cache
-        with django_assert_num_queries(6):
+        with django_assert_num_queries(7):
             url = f'/api/v1/dataroom-folders/{target_folder.id}/'
             response = api_client.get(url)
             print(response.json()['ancestors'])

@@ -129,10 +129,12 @@ def _folder_chain(folder_id, folder_map):
 def get_dataroom_queryset_for_user(user):
     """
     Returns the queryset of datarooms accessible to a given user:
-    - If user is an org admin: all datarooms in their organization.
+    - Super Admin: all datarooms in their organization.
     - Otherwise: datarooms created by the user OR where the user is a collaborator.
     """
-    if getattr(user, 'role', '') == 'admin':
+    from permissions_rbac.services import user_is_super_admin
+
+    if user_is_super_admin(user):
         return Dataroom.objects.filter(organization=user.organization)
     return Dataroom.objects.filter(
         Q(created_by=user) | Q(collaborators__user=user),
@@ -157,8 +159,10 @@ class DataroomViewSet(viewsets.ModelViewSet):
         participate in (created_by or collaborator). Enterprise governance is handled via
         /api/v1/admin/datarooms/.
         """
+        from permissions_rbac.services import user_is_super_admin
+
         user = self.request.user
-        if self.action != 'list' and getattr(user, 'role', '') == 'admin':
+        if self.action != 'list' and user_is_super_admin(user):
             qs = Dataroom.objects.filter(organization=user.organization)
         else:
             qs = Dataroom.objects.filter(
@@ -1133,7 +1137,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
 
         # POST: Add collaborator(s)
         if not is_dataroom_owner_or_admin(request.user, dataroom):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can add collaborators.")
+            raise PermissionDenied("Only the dataroom owner or a Super Admin can add collaborators.")
 
         if dataroom.storage_version < 2:
             return Response(
@@ -1146,30 +1150,22 @@ class DataroomViewSet(viewsets.ModelViewSet):
 
         user_ids = serializer.validated_data.get('user_ids', [])
         email = serializer.validated_data.get('email', '').strip()
-        dataroom_role_id = (serializer.validated_data.get('dataroom_role_id') or '').strip()
+        dataroom_role_ids = serializer.validated_data.get('dataroom_role_ids') or []
+        legacy_single = (serializer.validated_data.get('dataroom_role_id') or '').strip()
+        if legacy_single and not dataroom_role_ids:
+            dataroom_role_ids = [legacy_single]
 
         ensure_default_roles_for_organization(request.user.organization)
-        dataroom_role = None
-        if dataroom_role_id:
-            dataroom_role = DataroomRole.objects.filter(
-                id=dataroom_role_id,
+        room_roles = list(
+            DataroomRole.objects.filter(
+                id__in=dataroom_role_ids,
                 organization=request.user.organization,
-            ).first()
-            if not dataroom_role:
-                return Response({'detail': 'Invalid dataroom role.'}, status=status.HTTP_400_BAD_REQUEST)
-        else:
-            dataroom_role = None
+            )
+        )
+        if dataroom_role_ids and len(room_roles) != len(dataroom_role_ids):
+            return Response({'detail': 'Invalid dataroom role.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        def _resolve_dataroom_role_for_user(target_user):
-            if dataroom_role:
-                return dataroom_role
-            org_role = getattr(target_user, 'organization_role', None)
-            if org_role and org_role.organization_id == request.user.organization_id:
-                return org_role
-            return DataroomRole.objects.filter(
-                organization=request.user.organization,
-                slug=ROLE_SLUG_EDITOR,
-            ).first()
+        from permissions_rbac.services import set_dataroom_role_assignments
 
         users_to_add = []
         if email:
@@ -1216,19 +1212,21 @@ class DataroomViewSet(viewsets.ModelViewSet):
         created_collaborators = []
         with transaction.atomic():
             for target_user in deduped_users:
-                resolved_role = _resolve_dataroom_role_for_user(target_user)
                 collab, created = DataroomCollaborator.objects.get_or_create(
                     dataroom=dataroom,
                     user=target_user,
                     defaults={
                         'invited_by': request.user,
                         'role': DataroomCollaborator.ROLE_COLLABORATOR,
-                        'dataroom_role': resolved_role,
+                        'dataroom_role': None,
                     },
                 )
-                if not created and resolved_role:
-                    collab.dataroom_role = resolved_role
-                    collab.save(update_fields=['dataroom_role', 'updated_at'])
+                if room_roles:
+                    set_dataroom_role_assignments(
+                        target_user,
+                        dataroom,
+                        [str(r.id) for r in room_roles],
+                    )
                 if created:
                     created_collaborators.append(collab)
 
@@ -1278,8 +1276,39 @@ class DataroomViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+        from permissions_rbac.models import UserRoleAssignment
+
+        UserRoleAssignment.objects.filter(user_id=user_id, dataroom=dataroom).delete()
         collaborator.delete()
         return Response({"detail": "Collaborator removed successfully."}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['patch'], url_path=r'collaborators/(?P<user_id>[^/.]+)/roles')
+    def update_collaborator_roles(self, request, pk=None, user_id=None):
+        dataroom = self.get_object()
+        if not is_dataroom_owner_or_admin(request.user, dataroom):
+            raise PermissionDenied("Only the dataroom owner or a Super Admin can edit collaborator roles.")
+
+        collaborator = DataroomCollaborator.objects.filter(dataroom=dataroom, user_id=user_id).first()
+        if not collaborator:
+            return Response({'detail': 'Collaborator not found in this dataroom.'}, status=status.HTTP_404_NOT_FOUND)
+
+        role_ids = request.data.get('dataroom_role_ids') or []
+        roles = list(
+            DataroomRole.objects.filter(
+                id__in=role_ids,
+                organization=request.user.organization,
+            )
+        )
+        if role_ids and len(roles) != len(role_ids):
+            return Response({'detail': 'Invalid dataroom role.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from permissions_rbac.services import set_dataroom_role_assignments
+
+        set_dataroom_role_assignments(collaborator.user, dataroom, [str(r.id) for r in roles])
+        serializer = DataroomCollaboratorSerializer(
+            collaborator, context=self.get_serializer_context()
+        )
+        return Response(serializer.data)
 
     @action(detail=True, methods=['post'], url_path='transfer-ownership')
     def transfer_ownership(self, request, pk=None):

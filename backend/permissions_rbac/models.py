@@ -94,6 +94,60 @@ class SiteRolePermission(BaseModel):
         ]
 
 
+class UserRoleAssignment(BaseModel):
+    """Assigns a DataroomRole to a user org-wide (dataroom=NULL) or for one dataroom."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='role_assignments',
+    )
+    role = models.ForeignKey(
+        DataroomRole,
+        on_delete=models.CASCADE,
+        related_name='user_assignments',
+    )
+    dataroom = models.ForeignKey(
+        'datarooms.Dataroom',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='role_assignments',
+        help_text='Null means all datarooms in the organization.',
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'role'],
+                condition=models.Q(dataroom__isnull=True),
+                name='permissions_rbac_user_role_org_unique',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'role', 'dataroom'],
+                condition=models.Q(dataroom__isnull=False),
+                name='permissions_rbac_user_role_dataroom_unique',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'dataroom']),
+            models.Index(fields=['role']),
+        ]
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        from permissions_rbac.services import invalidate_user_role_assignments_cache
+
+        invalidate_user_role_assignments_cache(self.user_id)
+
+    def delete(self, *args, **kwargs):
+        user_id = self.user_id
+        super().delete(*args, **kwargs)
+        from permissions_rbac.services import invalidate_user_role_assignments_cache
+
+        invalidate_user_role_assignments_cache(user_id)
+
+
 class DataroomFolderRoleRule(BaseModel):
     RULE_HIDDEN = 'hidden'
     RULE_VIEW_ONLY = 'view_only'

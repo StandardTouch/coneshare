@@ -31,8 +31,8 @@ import { Pagination } from '../components/ui/Pagination';
 import { formatBytes } from '../lib/formatters';
 import { cn } from '../lib/utils';
 import { useBranding } from '../contexts/BrandingProvider';
-import { RoleSelect } from '../components/admin/RoleSelect';
-import { buildRolePayload, displayRoleName, roleSelectionFromUser } from '../lib/adminOrgRoles';
+import { RoleMultiSelect } from '../components/admin/RoleSelect';
+import { buildRolePayload, displayRoleName, orgRoleIdsFromUser } from '../lib/adminOrgRoles';
 
 function AddUserForm({
   onAddUser,
@@ -47,15 +47,17 @@ function AddUserForm({
     email: '',
     name: '',
     password: '',
-    roleSelection: '',
+    organizationRoleIds: [],
     custom_file_size_quota_mb: '',
   });
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    const manager = orgRoles.find((r) => r.slug === 'manager');
-    if (manager) {
-      setFormData((prev) => (prev.roleSelection ? prev : { ...prev, roleSelection: manager.id }));
+    const member = orgRoles.find((r) => r.slug === 'member');
+    if (member) {
+      setFormData((prev) => (
+        prev.organizationRoleIds?.length ? prev : { ...prev, organizationRoleIds: [member.id] }
+      ));
     }
   }, [orgRoles]);
 
@@ -68,13 +70,13 @@ function AddUserForm({
     e.preventDefault();
     setIsSaving(true);
     try {
-      const { roleSelection, ...rest } = formData;
+      const { organizationRoleIds, ...rest } = formData;
       const sendInvite = inviteEmailEnabled && credentialMode === 'invite';
       const payload = {
         ...rest,
         custom_file_size_quota_mb: formData.custom_file_size_quota_mb === '' ? null : parseInt(formData.custom_file_size_quota_mb, 10),
         send_invite: sendInvite,
-        ...buildRolePayload(roleSelection),
+        ...buildRolePayload(organizationRoleIds),
       };
       if (sendInvite) {
         delete payload.password;
@@ -186,9 +188,9 @@ function AddUserForm({
             <label htmlFor="role" className="mb-1 block text-sm font-medium">
               {t('admin.role')}
             </label>
-            <RoleSelect
-              value={formData.roleSelection}
-              onChange={handleChange}
+            <RoleMultiSelect
+              value={formData.organizationRoleIds}
+              onChange={(e) => setFormData((prev) => ({ ...prev, organizationRoleIds: e.target.value }))}
               orgRoles={orgRoles}
               disabled={isSaving}
             />
@@ -535,7 +537,7 @@ export function AdminUsersPage() {
     setEditingUserId(user.id);
     setEditedUserData({
       name: user.name,
-      roleSelection: roleSelectionFromUser(user),
+      organizationRoleIds: orgRoleIdsFromUser(user),
       is_active: user.is_active,
       custom_file_size_quota_mb: user.custom_file_size_quota_mb !== null ? String(user.custom_file_size_quota_mb) : '',
     });
@@ -558,11 +560,11 @@ export function AdminUsersPage() {
           : typeof rawQuota === 'string'
           ? (isNaN(parseInt(rawQuota, 10)) ? null : parseInt(rawQuota, 10))
           : rawQuota;
-      const { roleSelection, ...restEdit } = editedUserData;
+      const { organizationRoleIds, ...restEdit } = editedUserData;
       const payload = {
         ...restEdit,
         custom_file_size_quota_mb: normalizedQuota,
-        ...buildRolePayload(roleSelection),
+        ...buildRolePayload(organizationRoleIds),
       };
       await handleUpdateUser(userId, payload);
       setEditingUserId(null);
@@ -811,9 +813,12 @@ export function AdminUsersPage() {
                         {user.email}
                       </td>
                       <td className="p-4 text-muted-foreground w-28">
-                        <RoleSelect
-                          value={editedUserData.roleSelection}
-                          onChange={handleEditDataChange}
+                        <RoleMultiSelect
+                          value={editedUserData.organizationRoleIds}
+                          onChange={(e) => setEditedUserData((prev) => ({
+                            ...prev,
+                            organizationRoleIds: e.target.value,
+                          }))}
                           orgRoles={orgRoles}
                           disabled={savingUserId === user.id}
                           className="w-full"

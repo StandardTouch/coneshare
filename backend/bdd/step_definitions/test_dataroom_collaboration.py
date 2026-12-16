@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 from core.models import User
 from datarooms.models import Dataroom, DataroomCollaborator, DataroomFolder
 from permissions_rbac.catalogue import (
+    PERM_DATAROOM_SHARE,
     PERM_FILE_CREATE_SHARE_LINK,
     PERM_FILE_VIEW,
     PERM_FOLDER_CREATE,
@@ -14,7 +15,7 @@ from permissions_rbac.catalogue import (
 )
 from permissions_rbac.models import DataroomRole, DataroomRolePermission
 from permissions_rbac.seed import ensure_default_roles_for_organization
-from permissions_rbac.services import invalidate_organization_rbac_cache
+from permissions_rbac.services import invalidate_organization_rbac_cache, set_org_wide_role_assignments
 from sharelinks.models import ShareLink
 
 pytest_plugins = "bdd.step_definitions.common_steps"
@@ -34,6 +35,7 @@ def _collaborator_org_role(organization):
             DataroomRolePermission(role=role, permission=PERM_FOLDER_CREATE, scope=''),
             DataroomRolePermission(role=role, permission=PERM_UPLOAD_FILES, scope=''),
             DataroomRolePermission(role=role, permission=PERM_FILE_CREATE_SHARE_LINK, scope=''),
+            DataroomRolePermission(role=role, permission=PERM_DATAROOM_SHARE, scope=''),
         ]
     )
     invalidate_organization_rbac_cache(str(organization.id))
@@ -99,6 +101,7 @@ def collab_user(user_context, email):
     user.set_password('password123')
     user.organization_role = role
     user.save()
+    set_org_wide_role_assignments(user, [str(role.id)])
     user_context['collab_user'] = user
     return user
 

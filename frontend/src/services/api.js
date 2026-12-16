@@ -575,6 +575,8 @@ export const updateDataroomDocument = (id, data) => api.patch(`/dataroom-documen
 export const updateDataroom = (id, data) => api.patch(`/datarooms/${id}/`, data);
 export const getDataroomCollaborators = (dataroomId) => api.get(`/datarooms/${dataroomId}/collaborators/`);
 export const addDataroomCollaborators = (dataroomId, data) => api.post(`/datarooms/${dataroomId}/collaborators/`, data);
+export const updateDataroomCollaboratorRoles = (dataroomId, userId, dataroom_role_ids) =>
+  api.patch(`/datarooms/${dataroomId}/collaborators/${userId}/roles/`, { dataroom_role_ids });
 export const removeDataroomCollaborator = (dataroomId, userId) => api.delete(`/datarooms/${dataroomId}/collaborators/${userId}/`);
 export const transferDataroomOwnership = (dataroomId, newOwnerId) => api.post(`/datarooms/${dataroomId}/transfer-ownership/`, { new_owner_id: newOwnerId });
 export const getEligibleCollaborators = (dataroomId, query = '') => api.get(`/datarooms/${dataroomId}/eligible-collaborators/`, { params: query ? { q: query } : {} });
@@ -775,6 +777,13 @@ export const resetAdminRbacDefaults = () => api.post('/admin/rbac/roles/reset-de
 export const updateAdminSitePermissions = (data) => api.put('/admin/rbac/roles/site-permissions/', data);
 export const getDataroomRoleOptions = (dataroomId) => api.get(`/datarooms/${dataroomId}/role-options/`);
 export const getAdminRbacAuditLog = () => api.get('/admin/rbac/audit-log/');
+export const getAdminUserAccessReport = (params = {}) =>
+  api.get('/admin/rbac/user-access-report/', { params });
+export const exportAdminUserAccessReportCsv = (params = {}) =>
+  api.get('/admin/rbac/user-access-report/', {
+    params: { ...params, export: 'csv' },
+    responseType: 'blob',
+  });
 export const getAdminLoginActivities = (page = 1) => api.get(`/admin/login-activities/?page=${page}`);
 export const getAdminSecurityThreatEvents = ({ page = 1, status = '', severity = '', eventType = '' } = {}) => {
   const params = { page };
