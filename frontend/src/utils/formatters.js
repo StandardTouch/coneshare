@@ -1,7 +1,6 @@
 import { format, formatDistanceToNow } from 'date-fns';
 import { enUS, zhCN, ru, de, fr, nl } from 'date-fns/locale';
 import i18n from '../i18n';
-import { isSuperAdmin } from '../lib/superAdmin';
 
 const localeMap = {
   'en': enUS,
@@ -75,36 +74,6 @@ export function getAvatarInitial(name, email) {
     }
   }
   return '?';
-}
-
-export function canDeleteDataroom(dataroom, user) {
-  if (!dataroom) return false;
-  if (typeof dataroom.can_delete === 'boolean') return dataroom.can_delete;
-  if (typeof dataroom.current_user_permissions?.can_delete_dataroom === 'boolean') {
-    return dataroom.current_user_permissions.can_delete_dataroom;
-  }
-  return isDataroomOwner(dataroom, user) || isSuperAdmin(user);
-}
-
-/**
- * Rename is allowed for the owner, or when the API says the role's Edit grant covers this room.
- */
-export function canRenameDataroom(dataroom, user) {
-  if (!dataroom) return false;
-  if (typeof dataroom.can_rename === 'boolean') return dataroom.can_rename;
-  if (typeof dataroom.current_user_permissions?.can_rename_dataroom === 'boolean') {
-    return dataroom.current_user_permissions.can_rename_dataroom;
-  }
-  return isDataroomOwner(dataroom, user);
-}
-
-export function canShareDataroom(dataroom, user) {
-  if (!dataroom) return false;
-  if (typeof dataroom.can_share === 'boolean') return dataroom.can_share;
-  if (typeof dataroom.current_user_permissions?.can_share_dataroom === 'boolean') {
-    return dataroom.current_user_permissions.can_share_dataroom;
-  }
-  return isDataroomOwner(dataroom, user);
 }
 
 /**

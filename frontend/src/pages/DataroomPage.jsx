@@ -4,23 +4,17 @@ import { useTranslation } from 'react-i18next';
 import { useSortedList } from '../hooks/useSortedList';
 import { useDebounce } from '../hooks/useDebounce';
 import { useItemSelection } from '../hooks/useItemSelection';
-import { ShareIcon, Star, ArrowLeft, ChevronDown, FolderUp, Plus, Loader2, AlertTriangle, Crown, Users, Sparkles, Cloud, Search } from 'lucide-react';
+import { ShareIcon, Star, ArrowLeft, ChevronDown, FolderUp, Plus, Loader2, AlertTriangle, Crown, Users, Sparkles, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatBytes } from '../lib/formatters';
-import { isDataroomOwner, isDataroomCollaborator, canShareDataroom, canRenameDataroom, canDeleteDataroom } from '../utils/formatters';
+import { isDataroomOwner, isDataroomCollaborator } from '../utils/formatters';
 import { selectionIncludesNonDeletableItems } from '../utils/dataroomDeletePermissions';
 import {
-  canAddContentToDataroom,
-  canCreateFolderInDataroom,
-  canShowDataroomDocumentsToolbar,
-  canShowDataroomUploadDropdown,
-  canUploadFilesToDataroom,
-  canUploadFolderToDataroom,
-  canUploadFromDriveToDataroom,
   selectionIncludesNonModifiableItems,
   scopeIncludesNonModifiableItems,
 } from '../utils/dataroomItemPermissions';
-import { getDataroom, addContentToDataroom, createDataroomFolder, moveDataroomContent, getDataroomFolderContents, getShareLinksForDataroom, deleteShareLink, getDataroomViewSessions, getDataroomStats, removeContentFromDataroom, updateDataroomFolder, updateDataroomDocument, updateDataroomBranding, reorderDataroomItems, deleteDataroom, ensureDataroomFolderPaths, uploadDataroomDocument, upgradeDataroomStorage, getDataroomBannerImages, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, importCloudFile, attachCloudImportToDataroom, searchDataroomContent } from '../services/api';
+import { useBranding } from '../contexts/BrandingProvider';
+import { getDataroom, addContentToDataroom, createDataroomFolder, moveDataroomContent, getDataroomFolderContents, getShareLinksForDataroom, deleteShareLink, getDataroomViewSessions, getDataroomStats, removeContentFromDataroom, updateDataroomFolder, updateDataroomDocument, updateDataroomBranding, reorderDataroomItems, deleteDataroom, ensureDataroomFolderPaths, uploadDataroomDocument, upgradeDataroomStorage, getDataroomBannerImages, searchDataroomContent } from '../services/api';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { useUpload } from '../contexts/UploadProvider';
 import { useUser } from '../contexts/UserProvider';
@@ -29,7 +23,6 @@ import { Button } from '../components/ui/Button';
 import { DocumentPlusIcon } from '../components/icons/DocumentPlusIcon';
 import { FolderPlusIcon } from '../components/icons/FolderPlusIcon';
 import { AddContentDialog } from '../components/dialogs/AddContentDialog';
-import { CloudImportDialog } from '../components/dialogs/CloudImportDialog';
 import { AddFolderDialog } from '../components/dialogs/AddFolderDialog';
 import { DataroomMoveItemsDialog } from '../components/dialogs/DataroomMoveItemsDialog';
 import { DataroomReorderItemsDialog } from '../components/dialogs/DataroomReorderItemsDialog';
@@ -92,10 +85,6 @@ export function DataroomPage() {
   const [dataroomName, setDataroomName] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isAddContentOpen, setIsAddContentOpen] = useState(false);
-  const [cloudProviders, setCloudProviders] = useState([]);
-  const [cloudConnections, setCloudConnections] = useState([]);
-  const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
-  const [activeCloudImport, setActiveCloudImport] = useState(null);
   const [isAddFolderOpen, setIsAddFolderOpen] = useState(false);
   const [isMoveItemsOpen, setIsMoveItemsOpen] = useState(false);
   const [isReorderDialogOpen, setIsReorderDialogOpen] = useState(false);
@@ -160,6 +149,7 @@ export function DataroomPage() {
   const folderInputRef = useRef(null);
   const { addUploads, updateUpload } = useUpload();
   const { user } = useUser();
+  const { collaboratorsOwnDeleteOnly } = useBranding();
 
   const handleFileSelect = () => {
     fileInputRef.current.click();
@@ -169,57 +159,8 @@ export function DataroomPage() {
     folderInputRef.current.click();
   };
 
-  const handleCloudProviderClick = async (provider) => {
-    if (provider.is_connected) {
-      const connection = cloudConnections.find((item) => item.provider === provider.name);
-      if (!connection) {
-        toast.error(t('cloudImport.reconnectRequired'));
-        return;
-      }
-      setActiveCloudImport({ provider, connection });
-      setIsCloudImportOpen(true);
-      return;
-    }
-    try {
-      let response;
-      if (provider.name === 'dropbox') {
-        response = await getDropboxConnectUrl();
-      } else if (provider.name === 'google_drive') {
-        response = await getGoogleDriveConnectUrl();
-      } else if (provider.name === 'nextcloud') {
-        response = await getNextcloudConnectUrl();
-      } else {
-        toast.error(t('cloudImport.pickerFailed'));
-        return;
-      }
-      window.location.href = response.data.authorization_url;
-    } catch (error) {
-      console.error(`Failed to get ${provider.display_name} connect URL:`, error);
-    }
-  };
-
-  const handleCloudImport = async (connectionId, file) => {
-    const imported = await importCloudFile(connectionId, file);
-    const documentId = imported?.data?.id;
-    if (!documentId) return;
-    await attachCloudImportToDataroom(dataroomId, {
-      document_id: documentId,
-      destination_folder_id: currentFolderId || null,
-    });
-    toast.success(t('cloudImport.importStarted', { name: file.fileName }));
-  };
-
   const handleFileUploads = async (files) => {
     if (!files || files.length === 0) return;
-
-    const folderUpload = Array.from(files).some((file) => file.webkitRelativePath);
-    const uploadAllowed = folderUpload
-      ? canUploadFolderToDataroom({ dataroom, user, folderItem: currentDataroomFolder })
-      : canUploadFilesToDataroom({ dataroom, user, folderItem: currentDataroomFolder });
-    if (!uploadAllowed) {
-      toast.error(t('datarooms.uploadNotAllowed', { defaultValue: 'You cannot upload in this folder.' }));
-      return;
-    }
 
     if (!user) {
       toast.error("User information is still loading. Please wait a moment and try again.");
@@ -451,24 +392,22 @@ export function DataroomPage() {
   );
   const { selection, setSelection, setLastSelectedItem, handleItemSelect, handleClearSelection } = useItemSelection(allItems);
     
-  const mayShareDataroom = canShareDataroom(dataroom, user);
-
   useEffect(() => {
-    if (activeTab === 'qna' || (activeTab === 'links' && mayShareDataroom)) {
+    if (activeTab === 'links' || activeTab === 'qna') {
       fetchLinks();
     }
-  }, [activeTab, fetchLinks, mayShareDataroom]);
+  }, [activeTab, fetchLinks]);
 
   useEffect(() => {
-    if (activeTab === 'links' && mayShareDataroom) {
+    if (activeTab === 'links') {
       fetchViews();
       fetchStats();
     }
-  }, [activeTab, fetchViews, fetchStats, mayShareDataroom]);  
+  }, [activeTab, fetchViews, fetchStats]);  
 
   useEffect(() => {
     const shouldOpenCreateLink = searchParams.get('openCreateLink') === 'true';
-    if (!shouldOpenCreateLink || activeTab !== 'links' || !mayShareDataroom) {
+    if (!shouldOpenCreateLink || activeTab !== 'links') {
       return;
     }
 
@@ -480,7 +419,7 @@ export function DataroomPage() {
       next.delete('openCreateLink');
       return next;
     }, { replace: true });
-  }, [activeTab, searchParams, setSearchParams, mayShareDataroom]);
+  }, [activeTab, searchParams, setSearchParams]);
     
   useEffect(() => {
     // Reset selection when folder changes
@@ -1014,58 +953,6 @@ export function DataroomPage() {
     }
   };
 
-  useEffect(() => {
-    const allowed = canUploadFromDriveToDataroom({
-      dataroom,
-      user,
-      folderItem: currentDataroomFolder,
-    });
-    if (!dataroom || !allowed) {
-      setCloudProviders((current) => (current.length === 0 ? current : []));
-      setCloudConnections((current) => (current.length === 0 ? current : []));
-      return undefined;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const [providersRes, connectionsRes] = await Promise.all([
-          getCloudProviders(),
-          getCloudConnections(),
-        ]);
-        if (cancelled) return;
-        setCloudProviders(providersRes?.data || []);
-        setCloudConnections(connectionsRes?.data || []);
-      } catch (error) {
-        if (!cancelled) {
-          setCloudProviders([]);
-          setCloudConnections([]);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [dataroom, user?.id, user?.role, currentDataroomFolder]);
-
-  useEffect(() => {
-    if (!dataroom) return;
-    const isOwner = isDataroomOwner(dataroom, user);
-    const canManage = isOwner || user?.is_super_admin;
-    const perms = dataroom.current_user_permissions ?? {};
-    const seeQna = perms.can_see_qna_tab ?? canManage;
-    const seeSettings = perms.can_see_settings_tab ?? canManage;
-    if (activeTab === 'qna' && !seeQna) {
-      updateSearchParam('tab', 'documents');
-      return;
-    }
-    if (activeTab === 'settings' && !seeSettings) {
-      updateSearchParam('tab', 'documents');
-      return;
-    }
-    if (activeTab === 'links' && !canShareDataroom(dataroom, user)) {
-      updateSearchParam('tab', 'documents');
-    }
-  }, [activeTab, dataroom, user, updateSearchParam]);
 
   if (isLoading && !dataroom) {
     return (
@@ -1113,30 +1000,15 @@ export function DataroomPage() {
   const hasContent = documents.length > 0 || folders.length > 0;
   const isOwner = isDataroomOwner(dataroom, user);
   const isCollaborator = isDataroomCollaborator(dataroom, user);
-  const isOrgAdmin = user?.is_super_admin;
+  const isOrgAdmin = user?.role === 'admin';
   const canManage = isOwner || isOrgAdmin;
-  const roomPermissions = dataroom?.current_user_permissions ?? {};
-  const canSeeQnaTab = roomPermissions.can_see_qna_tab ?? canManage;
-  const canSeeSettingsTab = roomPermissions.can_see_settings_tab ?? canManage;
-  const canEditDataroom = roomPermissions.can_edit_dataroom ?? canManage;
-  const canRenameDataroomName = canRenameDataroom(dataroom, user);
-  const canDeleteRoom = canDeleteDataroom(dataroom, user);
-  const canManageCollaborators = canManage;
-
-  const uploadPermContext = { dataroom, user, folderItem: currentDataroomFolder };
-  const canUploadFiles = canUploadFilesToDataroom(uploadPermContext);
-  const canUploadFolder = canUploadFolderToDataroom(uploadPermContext);
-  const canUploadFromDrive = canUploadFromDriveToDataroom(uploadPermContext);
-  const canAddContent = canAddContentToDataroom(uploadPermContext);
-  const canCreateFolder = canCreateFolderInDataroom(uploadPermContext);
-  const canShowUploadDropdown = canShowDataroomUploadDropdown(uploadPermContext);
-  const canShowDocumentsToolbar = canShowDataroomDocumentsToolbar(uploadPermContext);
   const bulkRemoveBlocked = selectionIncludesNonDeletableItems({
     allItems,
     selectedDocuments: selection.documents,
     selectedFolders: selection.folders,
     user,
     dataroom,
+    collaboratorsOwnDeleteOnly,
   });
   const bulkModifyBlocked = selectionIncludesNonModifiableItems({
     allItems,
@@ -1144,11 +1016,13 @@ export function DataroomPage() {
     selectedFolders: selection.folders,
     user,
     dataroom,
+    collaboratorsOwnDeleteOnly,
   });
   const reorderBlocked = scopeIncludesNonModifiableItems({
     allItems,
     user,
     dataroom,
+    collaboratorsOwnDeleteOnly,
   });
 
   // Derived storage quota calculations with live preview support
@@ -1210,98 +1084,70 @@ export function DataroomPage() {
           <CollaboratorsAvatarGroup
             dataroom={dataroom}
             onCollaboratorsUpdated={fetchContent}
-            canManageCollaborators={canManageCollaborators}
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {activeTab === 'documents' && canShowDocumentsToolbar && (
+          {activeTab === 'documents' && (
             <>
-              {canUploadFiles && (
-                <input
-                  type="file"
-                  multiple
-                  ref={fileInputRef}
-                  onChange={onFileChange}
-                  className="hidden"
-                />
-              )}
-              {canUploadFolder && (
-                <input
-                  type="file"
-                  ref={folderInputRef}
-                  onChange={onFolderChange}
-                  className="hidden"
-                  webkitdirectory=""
-                />
-              )}
-              {canCreateFolder && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={() => setIsAddFolderOpen(true)}
-                  title={t('documents.createFolder')}
-                >
-                  <FolderPlusIcon className="h-5 w-5" />
-                </Button>
-              )}
-              {canAddContent && (
-                <Button variant="outline" onClick={() => setIsAddContentOpen(true)} title={t('datarooms.addContent')} className="px-3">
-                  <Plus className="mr-2 h-4 w-4 shrink-0" />
-                  <span className="text-xs sm:text-base">{t('datarooms.addContent')}</span>
-                </Button>
-              )}
-              {canShowUploadDropdown && (
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger asChild>
-                    <Button className="flex items-center gap-1 sm:gap-x-2 px-3">
-                      <span className="text-xs sm:text-base">{t('documents.upload')}</span>
-                      <ChevronDown className="h-4 w-4 shrink-0" />
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                      className="z-[9999] w-56 origin-top-right rounded-md bg-white py-1 shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none dark:bg-gray-800"
-                      sideOffset={8}
+              <input
+                type="file"
+                multiple
+                ref={fileInputRef}
+                onChange={onFileChange}
+                className="hidden"
+              />
+              <input
+                type="file"
+                ref={folderInputRef}
+                onChange={onFolderChange}
+                className="hidden"
+                webkitdirectory=""
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-10 w-10"
+                onClick={() => setIsAddFolderOpen(true)}
+                title={t('documents.createFolder')}
+              >
+                <FolderPlusIcon className="h-5 w-5" />
+              </Button>
+              <Button variant="outline" onClick={() => setIsAddContentOpen(true)} title={t('datarooms.addContent')} className="px-3">
+                <Plus className="mr-2 h-4 w-4 shrink-0" />
+                <span className="text-xs sm:text-base">{t('datarooms.addContent')}</span>
+              </Button>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <Button className="flex items-center gap-1 sm:gap-x-2 px-3">
+                    <span className="text-xs sm:text-base">{t('documents.upload')}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    className="z-[9999] w-40 origin-top-right rounded-md bg-white py-1 shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none dark:bg-gray-800"
+                    sideOffset={8}
+                  >
+                    <DropdownMenu.Item
+                      onSelect={handleFileSelect}
+                      className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
                     >
-                      {canUploadFiles && (
-                        <DropdownMenu.Item
-                          onSelect={handleFileSelect}
-                          className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
-                        >
-                          <DocumentPlusIcon className="h-5 w-5" aria-hidden="true" />
-                          <span>{t('documents.files')}</span>
-                        </DropdownMenu.Item>
-                      )}
-                      {canUploadFolder && (
-                        <DropdownMenu.Item
-                          onSelect={handleFolderSelect}
-                          className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
-                        >
-                          <FolderPlusIcon className="h-5 w-5" aria-hidden="true" />
-                          <span>{t('documents.folder')}</span>
-                        </DropdownMenu.Item>
-                      )}
-                      {canUploadFromDrive && cloudProviders.length > 0 && (canUploadFiles || canUploadFolder) && (
-                        <DropdownMenu.Separator className="my-1 h-px bg-gray-200 dark:bg-gray-700" />
-                      )}
-                      {canUploadFromDrive && cloudProviders.map((provider) => (
-                        <DropdownMenu.Item
-                          key={provider.name}
-                          onSelect={() => handleCloudProviderClick(provider)}
-                          className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
-                        >
-                          <Cloud className="h-5 w-5" aria-hidden="true" />
-                          <span>{provider.display_name}</span>
-                        </DropdownMenu.Item>
-                      ))}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
-              )}
+                      <DocumentPlusIcon className="h-5 w-5" aria-hidden="true" />
+                      <span>{t('documents.files')}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      onSelect={handleFolderSelect}
+                      className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
+                    >
+                      <FolderPlusIcon className="h-5 w-5" aria-hidden="true" />
+                      <span>{t('documents.folder')}</span>
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
             </>
           )}
-          {activeTab === 'links' && mayShareDataroom && (
+          {activeTab === 'links' && (
             <Button onClick={handleCreateLink}>
               <ShareIcon className="mr-2 h-4 w-4" />
               {t('links.createLink')}
@@ -1325,9 +1171,9 @@ export function DataroomPage() {
       <Tabs value={activeTab} onValueChange={(tab) => updateSearchParam('tab', tab)} className="mt-4">
         <TabsList>
           <TabsTrigger value="documents">{t('datarooms.tabDocuments')}</TabsTrigger>
-          {mayShareDataroom && <TabsTrigger value="links">{t('datarooms.tabLinks')}</TabsTrigger>}
-          {canSeeQnaTab && <TabsTrigger value="qna">{t('datarooms.tabQna')}</TabsTrigger>}
-          {canSeeSettingsTab && <TabsTrigger value="settings">{t('datarooms.tabSettings')}</TabsTrigger>}
+          <TabsTrigger value="links">{t('datarooms.tabLinks')}</TabsTrigger>
+          <TabsTrigger value="qna">{t('datarooms.tabQna')}</TabsTrigger>
+          <TabsTrigger value="settings">{t('datarooms.tabSettings')}</TabsTrigger>
         </TabsList>
         <TabsContent value="documents" className="mt-6">
           <div className="mb-4">
@@ -1400,7 +1246,7 @@ export function DataroomPage() {
               showIndex={showFileIndex}
               onItemClick={handleItemClick}
               onItemSelect={handleItemSelect}
-              onFilesDrop={canUploadFiles ? handleFileUploads : undefined}
+              onFilesDrop={handleFileUploads}
               selectedDocuments={selection.documents}
               selectedFolders={selection.folders}
               onSort={handleSort}
@@ -1422,7 +1268,7 @@ export function DataroomPage() {
                       <p className="mt-2 text-sm text-muted-foreground max-w-sm mx-auto">
                         {t('datarooms.emptyStateNotice')}
                       </p>
-                      <Button className="mt-4" variant="outline" onClick={() => setIsAddContentOpen(true)} disabled={!canAddContent}>
+                      <Button className="mt-4" variant="outline" onClick={() => setIsAddContentOpen(true)}>
                         <DocumentPlusIcon className="mr-2 h-4 w-4" />
                         {t('datarooms.addContent')}
                       </Button>
@@ -1464,7 +1310,6 @@ export function DataroomPage() {
         </TabsContent>
         <TabsContent value="settings" className="mt-6">
           <section className="space-y-8">
-            {canRenameDataroomName && (
             <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t('datarooms.generalSettings')}</h3>
@@ -1483,7 +1328,6 @@ export function DataroomPage() {
                 />
               </div>
             </div>
-            )}
 
             {/* Logo Settings Section */}
             <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
@@ -1863,7 +1707,7 @@ export function DataroomPage() {
                         {t('datarooms.legacyStorageNotice')}
                       </p>
                     </div>
-                    {canEditDataroom && (
+                    {canManage && (
                       <Button
                         size="sm"
                         onClick={() => setIsUpgradeStorageDialogOpen(true)}
@@ -1953,7 +1797,7 @@ export function DataroomPage() {
                 </div>
 
                 {/* Quota Management Control & Quick Presets (Owner & Admin only) */}
-                {canEditDataroom && (
+                {canManage && (
                   <div className="pt-4 border-t border-border/60 space-y-4">
                     {/* Quick Presets */}
                     <div className="space-y-1.5">
@@ -2061,11 +1905,11 @@ export function DataroomPage() {
               </div>
             </div>
 
-            {(canManage || canDeleteRoom) && (
+            {canManage && (
               <div className="rounded-lg border border-red-200 bg-red-50/60 p-5 dark:border-red-900/60 dark:bg-red-950/20 space-y-4">
                 <h3 className="text-sm font-semibold text-red-800 dark:text-red-300">{t('datarooms.dangerZone')}</h3>
 
-                {canManage && (
+                {/* Transfer Ownership Row */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-200/80 dark:border-red-900/40">
                   <div className="space-y-0.5">
                     <p className="text-sm font-medium text-red-900 dark:text-red-200">{t('datarooms.transferOwnership')}</p>
@@ -2083,9 +1927,8 @@ export function DataroomPage() {
                     {t('datarooms.transferOwnership')}
                   </Button>
                 </div>
-                )}
 
-                {canDeleteRoom && (
+                {/* Delete Dataroom Row */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-200/80 dark:border-red-900/40">
                   <div className="space-y-0.5">
                     <p className="text-sm font-medium text-red-900 dark:text-red-200">{t('datarooms.deleteDataroomTitle')}</p>
@@ -2103,7 +1946,6 @@ export function DataroomPage() {
                     {t('datarooms.deleteDataroomTitle')}
                   </Button>
                 </div>
-                )}
               </div>
             )}
           </section>
@@ -2148,16 +1990,6 @@ export function DataroomPage() {
         onOpenChange={setIsAddContentOpen}
         onConfirm={handleAddContent}
       />
-      {isCloudImportOpen && (
-        <CloudImportDialog
-          isOpen={isCloudImportOpen}
-          onOpenChange={setIsCloudImportOpen}
-          provider={activeCloudImport?.provider}
-          connection={activeCloudImport?.connection}
-          onImport={handleCloudImport}
-          onImportSuccess={fetchContent}
-        />
-      )}
       <AddFolderDialog
         isOpen={isAddFolderOpen}
         onOpenChange={setIsAddFolderOpen}

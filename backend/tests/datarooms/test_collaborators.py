@@ -80,13 +80,7 @@ class TestDataroomCollaborators:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_org_admin_can_add_collaborator_to_any_dataroom(self, api_client, dataroom, organization):
-        from tests.datarooms.rbac_test_helpers import create_super_admin_user
-
-        admin_user = create_super_admin_user(
-            organization=organization,
-            email="admin@test.com",
-            username="admin@test.com",
-        )
+        admin_user = User.objects.create_user(email="admin@test.com", username="admin@test.com", password="password", organization=organization, role='admin')
         target_user = User.objects.create_user(email="target@test.com", username="target@test.com", password="password", organization=organization)
 
         api_client.force_authenticate(user=admin_user)
@@ -185,31 +179,7 @@ class TestDataroomCollaborators:
         assert response.data[0]['email'] == "alice@test.com"
 
     def test_collaborator_can_view_and_manage_dataroom(self, api_client, dataroom, user, organization):
-        from permissions_rbac.models import DataroomRole
-        from permissions_rbac.seed import ensure_default_roles_for_organization
-
-        from permissions_rbac.catalogue import ALL_DATAROOM_PERMISSIONS, PERM_DATAROOM_DELETE
-        from permissions_rbac.models import DataroomRolePermission
-
-        ensure_default_roles_for_organization(organization)
-        manager_role = DataroomRole.objects.get(organization=organization, slug='member')
-        limited_role = DataroomRole.objects.create(
-            organization=organization,
-            slug='collab-no-delete',
-            name='Collaborator (no delete)',
-            is_system=False,
-        )
-        for perm in ALL_DATAROOM_PERMISSIONS:
-            if perm == PERM_DATAROOM_DELETE:
-                continue
-            DataroomRolePermission.objects.create(role=limited_role, permission=perm, scope='any')
-        collab_user = User.objects.create_user(
-            email="collab@test.com",
-            username="collab@test.com",
-            password="password",
-            organization=organization,
-            organization_role=limited_role,
-        )
+        collab_user = User.objects.create_user(email="collab@test.com", username="collab@test.com", password="password", organization=organization)
         DataroomCollaborator.objects.create(dataroom=dataroom, user=collab_user, invited_by=user)
 
         api_client.force_authenticate(user=collab_user)
@@ -219,12 +189,12 @@ class TestDataroomCollaborators:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
         assert response.data[0]['id'] == str(dataroom.id)
-        assert response.data[0]['current_user_role'] == 'collab-no-delete'
+        assert response.data[0]['current_user_role'] == 'collaborator'
 
         # Retrieve detail
         response = api_client.get(f'/api/v1/datarooms/{dataroom.id}/')
         assert response.status_code == status.HTTP_200_OK
-        assert response.data['current_user_role'] == 'collab-no-delete'
+        assert response.data['current_user_role'] == 'collaborator'
 
         # Create folder as collaborator
         response = api_client.post('/api/v1/dataroom-folders/', {
@@ -261,23 +231,8 @@ class TestDataroomCollaborators:
         assert len(r3.data) == 2
 
     def test_collaborator_share_link_co_management(self, api_client, dataroom, user, organization):
-        from permissions_rbac.catalogue import PERM_DATAROOM_SHARE
-        from permissions_rbac.models import DataroomRole, DataroomRolePermission
-        from permissions_rbac.services import invalidate_organization_rbac_cache
-
-        share_role = DataroomRole.objects.create(
-            organization=organization, slug='room-sharer', name='Room Sharer', is_system=False,
-        )
-        DataroomRolePermission.objects.create(role=share_role, permission=PERM_DATAROOM_SHARE, scope='')
-        collab1 = User.objects.create_user(
-            email="c1@test.com", username="c1@test.com", password="password",
-            organization=organization, organization_role=share_role,
-        )
-        collab2 = User.objects.create_user(
-            email="c2@test.com", username="c2@test.com", password="password",
-            organization=organization, organization_role=share_role,
-        )
-        invalidate_organization_rbac_cache(str(organization.id))
+        collab1 = User.objects.create_user(email="c1@test.com", username="c1@test.com", password="password", organization=organization)
+        collab2 = User.objects.create_user(email="c2@test.com", username="c2@test.com", password="password", organization=organization)
         DataroomCollaborator.objects.create(dataroom=dataroom, user=collab1, invited_by=user)
         DataroomCollaborator.objects.create(dataroom=dataroom, user=collab2, invited_by=user)
 
@@ -314,221 +269,9 @@ class TestDataroomCollaborators:
         assert res_owner_del.status_code == status.HTTP_204_NO_CONTENT
         assert not ShareLink.objects.filter(id=link1_id).exists()
 
-    def test_collaborator_without_share_grant_cannot_manage_dataroom_links(self, api_client, dataroom, user, organization):
-        collab = User.objects.create_user(
-            email="noshare@test.com", username="noshare@test.com", password="password", organization=organization,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        created = api_client.post('/api/v1/share-links/', {
-            'dataroom': str(dataroom.id),
-            'name': 'Blocked Link',
-        }, format='json')
-        assert created.status_code == status.HTTP_403_FORBIDDEN
-
-        listed = api_client.get(f'/api/v1/share-links/?dataroom_id={dataroom.id}')
-        assert listed.status_code == status.HTTP_403_FORBIDDEN
-
-    def _role_with_edit(self, organization, scope):
-        from permissions_rbac.catalogue import PERM_DATAROOM_EDIT
-        from permissions_rbac.models import DataroomRole, DataroomRolePermission
-        from permissions_rbac.services import invalidate_organization_rbac_cache
-
-        role = DataroomRole.objects.create(
-            organization=organization,
-            slug=f'edit-{scope or "none"}',
-            name=f'Edit {scope or "none"}',
-            is_system=False,
-        )
-        if scope is not None:
-            DataroomRolePermission.objects.create(role=role, permission=PERM_DATAROOM_EDIT, scope=scope)
-        invalidate_organization_rbac_cache(str(organization.id))
-        return role
-
-    def test_collaborator_cannot_rename_without_edit_any(self, api_client, dataroom, user, organization):
-        collab = User.objects.create_user(
-            email="norename@test.com", username="norename@test.com", password="password", organization=organization,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        listed = api_client.get('/api/v1/datarooms/')
-        assert listed.status_code == status.HTTP_200_OK
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_rename'] is False
-
-        renamed = api_client.patch(
-            f'/api/v1/datarooms/{dataroom.id}/', {'name': 'Should Not Rename'}, format='json',
-        )
-        assert renamed.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_collaborator_with_edit_own_cannot_rename_another_users_dataroom(self, api_client, dataroom, user, organization):
-        role = self._role_with_edit(organization, 'own')
-        collab = User.objects.create_user(
-            email="editown@test.com", username="editown@test.com", password="password",
-            organization=organization, organization_role=role,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_rename'] is False
-        renamed = api_client.patch(
-            f'/api/v1/datarooms/{dataroom.id}/', {'name': 'Own Scope Rename'}, format='json',
-        )
-        assert renamed.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_collaborator_with_edit_any_can_rename(self, api_client, dataroom, user, organization):
-        role = self._role_with_edit(organization, 'any')
-        collab = User.objects.create_user(
-            email="editany@test.com", username="editany@test.com", password="password",
-            organization=organization, organization_role=role,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_rename'] is True
-        renamed = api_client.patch(
-            f'/api/v1/datarooms/{dataroom.id}/', {'name': 'Renamed By Editor'}, format='json',
-        )
-        assert renamed.status_code == status.HTTP_200_OK
-        dataroom.refresh_from_db()
-        assert dataroom.name == 'Renamed By Editor'
-
-    def test_owner_can_rename_without_edit_grant(self, api_client, dataroom):
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_rename'] is True
-        renamed = api_client.patch(
-            f'/api/v1/datarooms/{dataroom.id}/', {'name': 'Owner Renamed Room'}, format='json',
-        )
-        assert renamed.status_code == status.HTTP_200_OK
-
-    def _role_with_delete(self, organization, scope):
-        from permissions_rbac.catalogue import PERM_DATAROOM_DELETE
-        from permissions_rbac.models import DataroomRole, DataroomRolePermission
-        from permissions_rbac.services import invalidate_organization_rbac_cache
-
-        role = DataroomRole.objects.create(
-            organization=organization,
-            slug=f'delete-{scope or "blank"}',
-            name=f'Delete {scope or "blank"}',
-            is_system=False,
-        )
-        DataroomRolePermission.objects.create(role=role, permission=PERM_DATAROOM_DELETE, scope=scope)
-        invalidate_organization_rbac_cache(str(organization.id))
-        return role
-
-    def test_collaborator_cannot_delete_without_delete_grant(self, api_client, dataroom, user, organization):
-        collab = User.objects.create_user(
-            email="nodelete@test.com", username="nodelete@test.com", password="password", organization=organization,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_delete'] is False
-        deleted = api_client.delete(f'/api/v1/datarooms/{dataroom.id}/')
-        assert deleted.status_code == status.HTTP_403_FORBIDDEN
-        assert Dataroom.objects.filter(id=dataroom.id).exists()
-
-    def test_collaborator_with_delete_own_cannot_delete_another_users_dataroom(self, api_client, dataroom, user, organization):
-        role = self._role_with_delete(organization, 'own')
-        collab = User.objects.create_user(
-            email="deleteown@test.com", username="deleteown@test.com", password="password",
-            organization=organization, organization_role=role,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_delete'] is False
-        deleted = api_client.delete(f'/api/v1/datarooms/{dataroom.id}/')
-        assert deleted.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_collaborator_with_delete_any_can_delete(self, api_client, dataroom, user, organization):
-        role = self._role_with_delete(organization, '')
-        collab = User.objects.create_user(
-            email="deleteany@test.com", username="deleteany@test.com", password="password",
-            organization=organization, organization_role=role,
-        )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
-        api_client.force_authenticate(user=collab)
-
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_delete'] is True
-        deleted = api_client.delete(f'/api/v1/datarooms/{dataroom.id}/')
-        assert deleted.status_code == status.HTTP_204_NO_CONTENT
-        assert not Dataroom.objects.filter(id=dataroom.id).exists()
-
-    def test_owner_can_delete_without_delete_grant(self, api_client, dataroom):
-        listed = api_client.get('/api/v1/datarooms/')
-        row = next(item for item in listed.data if item['id'] == str(dataroom.id))
-        assert row['can_delete'] is True
-        deleted = api_client.delete(f'/api/v1/datarooms/{dataroom.id}/')
-        assert deleted.status_code == status.HTTP_204_NO_CONTENT
-
-    def test_owner_can_share_dataroom_without_role_grant(self, api_client, dataroom):
-        response = api_client.post('/api/v1/share-links/', {
-            'dataroom': str(dataroom.id),
-            'name': 'Owner Link',
-        }, format='json')
-        assert response.status_code == status.HTTP_201_CREATED
-
-    def test_org_admin_share_requires_role_grant(self, api_client, dataroom, organization):
-        from permissions_rbac.catalogue import PERM_DATAROOM_SHARE
-        from permissions_rbac.models import DataroomRole, DataroomRolePermission
-        from permissions_rbac.seed import ensure_default_roles_for_organization
-        from permissions_rbac.services import invalidate_organization_rbac_cache, set_org_wide_role_assignments
-
-        ensure_default_roles_for_organization(organization)
-        admin_role = DataroomRole.objects.get(organization=organization, slug='admin')
-        admin_role.permission_grants.filter(permission=PERM_DATAROOM_SHARE).delete()
-        invalidate_organization_rbac_cache(str(organization.id))
-
-        org_admin = User.objects.create_user(
-            email='org-admin@test.com',
-            username='org-admin@test.com',
-            password='password',
-            organization=organization,
-            role='member',
-        )
-        set_org_wide_role_assignments(org_admin, [str(admin_role.id)])
-        api_client.force_authenticate(user=org_admin)
-        denied = api_client.post('/api/v1/share-links/', {
-            'dataroom': str(dataroom.id),
-            'name': 'Admin Blocked',
-        }, format='json')
-        assert denied.status_code == status.HTTP_403_FORBIDDEN
-
-        DataroomRolePermission.objects.create(role=admin_role, permission=PERM_DATAROOM_SHARE, scope='')
-        invalidate_organization_rbac_cache(str(organization.id))
-        allowed = api_client.post('/api/v1/share-links/', {
-            'dataroom': str(dataroom.id),
-            'name': 'Admin Allowed',
-        }, format='json')
-        assert allowed.status_code == status.HTTP_201_CREATED
-
     def test_collaborator_folder_creation_sets_created_by(self, api_client, dataroom, user, organization):
-        from permissions_rbac.models import DataroomRole
-        from permissions_rbac.seed import ensure_default_roles_for_organization
-
-        ensure_default_roles_for_organization(organization)
-        manager_role = DataroomRole.objects.get(organization=organization, slug='member')
         collab = User.objects.create_user(
-            email="folder_collab@test.com",
-            username="folder_collab@test.com",
-            password="password",
-            organization=organization,
-            name="Folder Collab",
-            organization_role=manager_role,
+            email="folder_collab@test.com", username="folder_collab@test.com", password="password", organization=organization, name="Folder Collab"
         )
         DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
 

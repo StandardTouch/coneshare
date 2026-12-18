@@ -19,22 +19,11 @@ import { VideoViewer } from './VideoViewer';
 import { SpreadsheetViewer } from './SpreadsheetViewer';
 import { MarkdownViewer } from './MarkdownViewer';
 import { ViewerToolbar } from '../viewer/ViewerToolbar';
-import { usePrintProtection, PrintDisabledNotice } from '../../hooks/usePrintProtection';
-import { useTranslation } from 'react-i18next';
 import { printPdf, printImages } from '../../lib/print';
 
 const PREVIEW_POLL_INTERVAL_MS = 3000;
 
-export function DocumentPreviewModal({
-  documentId,
-  versionId = null,
-  isOpen,
-  onOpenChange,
-  allowPrint = true,
-  allowDownload = true,
-}) {
-  const { t } = useTranslation();
-  usePrintProtection(isOpen && !allowPrint);
+export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onOpenChange }) {
   const [documentData, setDocumentData] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -167,10 +156,8 @@ export function DocumentPreviewModal({
     }
   };
 
-  const canDownloadFile = allowDownload && Boolean(documentData?.download_url);
-
   const handlePrint = () => {
-    if (!allowPrint || !documentData) return;
+    if (!documentData) return;
 
     if (documentData.preview_mode === 'client_pdf') {
       printPdf(documentData.pdf_preview_url);
@@ -192,8 +179,7 @@ export function DocumentPreviewModal({
             {documentData ? documentData.name : 'Document Preview'}
           </DialogTitle>
         </DialogHeader>
-        <div ref={modalViewerRef} className="relative h-[calc(90vh-80px)] py-4 overflow-hidden" data-viewer-content>
-          <PrintDisabledNotice message={!allowPrint ? t('viewer.printDisabledNotice') : null} />
+        <div ref={modalViewerRef} className="relative h-[calc(90vh-80px)] py-4 overflow-hidden">
           {isLoading && (
             <div className="space-y-4">
               <Skeleton className="h-24 w-full" />
@@ -204,8 +190,8 @@ export function DocumentPreviewModal({
           {error && <p className="text-center text-red-500">{error}</p>}
           {documentData && (hasRenderablePages(documentData) || documentData.preview_mode === 'client_pdf' || documentData.preview_mode === 'spreadsheet' || documentData.preview_mode === 'markdown') && !isLoading && !error && (
             <ViewerToolbar
-              allowDownload={canDownloadFile}
-              downloadUrl={canDownloadFile ? documentData.download_url : null}
+              allowDownload={Boolean(documentData.download_url)}
+              downloadUrl={documentData.download_url}
               downloadFileName={documentData.name}
               onFullScreen={handleFullScreen}
               onZoomIn={handleZoomIn}
@@ -217,7 +203,6 @@ export function DocumentPreviewModal({
               totalPages={totalPages}
               viewId={null}
               previewMode={documentData.preview_mode}
-              allowPrint={allowPrint}
               onPrint={handlePrint}
             />
           )}
@@ -235,7 +220,7 @@ export function DocumentPreviewModal({
               ref={viewerComponentRef}
               spreadsheetUrl={documentData.spreadsheet_preview_url}
               title={documentData.name}
-              allowDownload={canDownloadFile}
+              allowDownload={Boolean(documentData.download_url)}
               zoomLevel={zoomLevel}
               documentData={documentData}
             />
@@ -245,7 +230,7 @@ export function DocumentPreviewModal({
               ref={viewerComponentRef}
               markdownUrl={documentData.markdown_preview_url}
               title={documentData.name}
-              allowDownload={canDownloadFile}
+              allowDownload={Boolean(documentData.download_url)}
               zoomLevel={zoomLevel}
               documentData={documentData}
             />
@@ -265,15 +250,15 @@ export function DocumentPreviewModal({
               <VideoViewer
                 ref={viewerComponentRef}
                 videoUrl={documentData.video_preview_url}
-                allowDownload={canDownloadFile}
-                downloadUrl={canDownloadFile ? documentData.download_url : ''}
+                allowDownload={Boolean(documentData.download_url)}
+                downloadUrl={documentData.download_url}
               />
             </div>
           )}
           {documentData && !hasRenderablePages(documentData) && documentData.preview_mode !== 'client_pdf' && documentData.preview_mode !== 'video' && documentData.preview_mode !== 'markdown' && (documentData.preview_mode !== 'spreadsheet' || isPreviewPending(documentData) || isPreviewFailed(documentData)) && !error && (
             <PreviewStatePanel
               documentData={documentData}
-              allowDownload={canDownloadFile}
+              allowDownload={Boolean(documentData.download_url)}
               onRetry={handleRetry}
             />
           )}

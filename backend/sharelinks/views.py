@@ -33,20 +33,10 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from backend.utils import get_client_ip
 from core.i18n_utils import resolve_email_language
 from core.services import get_dynamic_setting
-from datarooms.models import (
-    DataroomCollaborator,
-    DataroomDocument,
-    DataroomFolder,
-    DataroomItemOrder,
-)
+from datarooms.models import (DataroomDocument, DataroomFolder, DataroomItemOrder)
 from datarooms.serializers import (PublicDataroomDocumentSerializer,
                                    PublicDataroomFolderSerializer)
 from datarooms.views import get_dataroom_queryset_for_user
-from permissions_rbac.services import (
-    user_has_dataroom_share_grant,
-    user_may_mutate_dataroom_share_link,
-    user_may_share_dataroom,
-)
 from documents.fileserver import fileserver_client
 from documents.services import (
     preview_status_for_render_status,
@@ -81,12 +71,7 @@ DATAROOM_VIEWDATA_DEFAULT_LIMIT = 40
 DATAROOM_VIEWDATA_MAX_LIMIT = 200
 
 
-def _resolve_dataroom_document_setting(
-    link: ShareLink,
-    requested_dataroom_document_id: str,
-    visible_only: bool = True,
-    user=None,
-):
+def _resolve_dataroom_document_setting(link: ShareLink, requested_dataroom_document_id: str, visible_only: bool = True):
     """
     Resolve the per-link setting row for one dataroom item.
 
@@ -104,12 +89,7 @@ def _resolve_dataroom_document_setting(
 
     # Use .get() intentionally: this should be unique per (share_link, dataroom_document).
     # DoesNotExist is handled by callers as a permission failure.
-    setting = base_qs.get(dataroom_document_id=requested_dataroom_document_id)
-    if user and getattr(user, 'is_authenticated', False):
-        from permissions_rbac.dataroom_access import assert_share_link_dataroom_document_visible
-
-        assert_share_link_dataroom_document_visible(user, setting.dataroom_document)
-    return setting
+    return base_qs.get(dataroom_document_id=requested_dataroom_document_id)
 
 
 def _to_iso_datetime(value):
@@ -666,27 +646,17 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         accessible_datarooms = get_dataroom_queryset_for_user(user)
         if dataroom_id:
             dataroom = get_object_or_404(accessible_datarooms, id=dataroom_id)
-            if not user_may_share_dataroom(user, dataroom):
-                raise PermissionDenied('You do not have permission to share this dataroom.')
             return ShareLink.objects.filter(dataroom=dataroom).prefetch_related('dataroom_settings')
 
         # Access Control Policy:
         # 1. Direct document links (document__isnull=False): Scoped to the user who created them (or org admins).
-        # 2. Dataroom links: visible to the room owner, or to collaborators and organization admins
-        #    whose role includes dataroom_share.
+        # 2. Dataroom links (dataroom__in=accessible_datarooms): Dataroom links belong to the dataroom container.
+        #    Visibility is strictly tied to active membership (owner, active collaborator, or admin).
+        #    If a collaborator is removed or leaves a dataroom, their former dataroom links immediately become
+        #    invisible and inaccessible to them (while remaining active and managed by the dataroom owner).
         # 3. Org Admins: Can oversee all document links across their organization.
-        from permissions_rbac.services import user_is_super_admin
-
-        if user_has_dataroom_share_grant(user) and user_is_super_admin(user):
-            dataroom_link_filter = Q(dataroom__organization_id=user.organization_id)
-        elif user_has_dataroom_share_grant(user):
-            collaborator_rooms = DataroomCollaborator.objects.filter(user=user).values('dataroom_id')
-            dataroom_link_filter = Q(dataroom__created_by=user) | Q(dataroom_id__in=collaborator_rooms)
-        else:
-            dataroom_link_filter = Q(dataroom__created_by=user)
-        base_filter = Q(document__isnull=False, created_by=user) | dataroom_link_filter
-
-        if user_is_super_admin(user) and getattr(user, 'organization_id', None):
+        base_filter = Q(document__isnull=False, created_by=user) | Q(dataroom__in=accessible_datarooms)
+        if getattr(user, 'role', '') == 'admin' and getattr(user, 'organization_id', None):
             base_filter |= Q(document__organization_id=user.organization_id)
 
         return ShareLink.objects.filter(base_filter).distinct().prefetch_related('dataroom_settings')
@@ -694,27 +664,29 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         instance = self.get_object()
         user = self.request.user
-        from permissions_rbac.services import user_is_super_admin
-
-        is_super = user_is_super_admin(user) and instance.organization_id == user.organization_id
+        is_admin = getattr(user, 'role', '') == 'admin' and instance.organization_id == user.organization_id
         if instance.dataroom_id:
-            if not user_may_mutate_dataroom_share_link(user, instance):
+            is_owner = instance.dataroom.created_by_id == user.id
+            is_collaborator = instance.dataroom.collaborators.filter(user=user).exists()
+            is_creator = instance.created_by_id == user.id and is_collaborator
+            if not (is_creator or is_owner or is_admin):
                 raise PermissionDenied("You do not have permission to update this share link.")
         else:
-            if instance.created_by_id != user.id and not is_super:
+            if instance.created_by_id != user.id and not is_admin:
                 raise PermissionDenied("You do not have permission to update this share link.")
         serializer.save()
 
     def perform_destroy(self, instance):
         user = self.request.user
-        from permissions_rbac.services import user_is_super_admin
-
-        is_super = user_is_super_admin(user) and instance.organization_id == user.organization_id
+        is_admin = getattr(user, 'role', '') == 'admin' and instance.organization_id == user.organization_id
         if instance.dataroom_id:
-            if not user_may_mutate_dataroom_share_link(user, instance):
+            is_owner = instance.dataroom.created_by_id == user.id
+            is_collaborator = instance.dataroom.collaborators.filter(user=user).exists()
+            is_creator = instance.created_by_id == user.id and is_collaborator
+            if not (is_creator or is_owner or is_admin):
                 raise PermissionDenied("You do not have permission to delete this share link.")
         else:
-            if instance.created_by_id != user.id and not is_super:
+            if instance.created_by_id != user.id and not is_admin:
                 raise PermissionDenied("You do not have permission to delete this share link.")
         instance.delete()
 
@@ -767,7 +739,12 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        if not user_may_mutate_dataroom_share_link(request.user, share_link):
+        # Permission check: Active Link creator, Dataroom Owner, or Org Admin
+        is_owner = bool(share_link.dataroom and share_link.dataroom.created_by_id == request.user.id)
+        is_collaborator = bool(share_link.dataroom and share_link.dataroom.collaborators.filter(user=request.user).exists())
+        is_creator = share_link.created_by_id == request.user.id and is_collaborator
+        is_admin = getattr(request.user, 'role', '') == 'admin' and share_link.organization_id == request.user.organization_id
+        if not (is_creator or is_owner or is_admin):
             raise PermissionDenied("You do not have permission to update settings for this share link.")
 
         serializer = ShareLinkDataroomSettingUpdateSerializer(data=request.data, many=True)
@@ -794,10 +771,15 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
             COLLABORATOR_MODIFY_DENIED_DETAIL,
             assert_user_may_modify_dataroom_document,
             assert_user_may_modify_dataroom_folder,
+            collaborators_own_delete_only_enabled,
         )
         from datarooms.utils import is_dataroom_owner_or_admin
 
-        if share_link.dataroom and not is_dataroom_owner_or_admin(request.user, share_link.dataroom):
+        if (
+            collaborators_own_delete_only_enabled()
+            and share_link.dataroom
+            and not is_dataroom_owner_or_admin(request.user, share_link.dataroom)
+        ):
             settings_qs = ShareLinkDataroomSetting.objects.filter(
                 id__in=setting_ids, share_link=share_link
             ).select_related('dataroom_document', 'dataroom_folder')
@@ -942,7 +924,7 @@ class ShareLinkViewDataView(APIView):
                 # Security check: ensure the requested document is part of this dataroom
                 # and is visible according to the link's settings.
                 setting = _resolve_dataroom_document_setting(
-                    link, dataroom_document_id, visible_only=True, user=request.user
+                    link, dataroom_document_id, visible_only=True
                 )
                 document_to_return = setting.dataroom_document.document
                 dataroom_setting = setting
@@ -1268,18 +1250,6 @@ class ShareLinkViewDataView(APIView):
                 doc for doc in scoped_docs
                 if doc_settings.get(str(doc.id), {}).get('is_visible', False)
             ]
-
-            from permissions_rbac.dataroom_access import (
-                filter_public_dataroom_documents_for_user,
-                filter_public_dataroom_folders_for_user,
-            )
-
-            scope_folders = filter_public_dataroom_folders_for_user(
-                request.user, dataroom, scope_folders
-            )
-            scope_docs = filter_public_dataroom_documents_for_user(
-                request.user, dataroom, scope_docs
-            )
 
             # Create a map for quick lookup of settings in serializers
             settings_map = {
@@ -1696,33 +1666,6 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     queryset = QnAThread.objects.none()
     serializer_class = QnAThreadSerializer
 
-    def _assert_document_qna_access(self, document_id, dataroom_id=None):
-        from documents.models import Document
-        from featuregates.services import documents_enabled_for_user
-        from permissions_rbac.document_dataroom_access import user_can_access_dataroom_qna_for_document
-
-        if not document_id:
-            return
-        document = Document.objects.filter(
-            id=document_id,
-            organization=self.request.user.organization,
-        ).first()
-        if document is None:
-            raise NotFound()
-        if documents_enabled_for_user(self.request.user):
-            return
-        if not user_can_access_dataroom_qna_for_document(
-            self.request.user, document, dataroom_id
-        ):
-            raise PermissionDenied('You do not have permission to perform this action.')
-
-    def list(self, request, *args, **kwargs):
-        self._assert_document_qna_access(
-            request.query_params.get('document_id'),
-            request.query_params.get('dataroom_id'),
-        )
-        return super().list(request, *args, **kwargs)
-
     def get_queryset(self):
         queryset = (
             QnAThread.objects.filter(organization=self.request.user.organization)
@@ -1775,12 +1718,6 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         serializer = QnAOwnerThreadCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        share_link = ShareLink.objects.filter(
-            id=serializer.validated_data['share_link_id'],
-        ).select_related('document', 'dataroom').first()
-        if share_link and share_link.document_id:
-            self._assert_document_qna_access(str(share_link.document_id))
 
         try:
             link = self._get_manageable_share_link(serializer.validated_data['share_link_id'])
@@ -2308,7 +2245,7 @@ class ShareLinkPageView(APIView):
             if not dataroom_document_id:
                 return Response({"message": "dataroom_document_id is required."}, status=status.HTTP_400_BAD_REQUEST)
             try:
-                setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True, user=request.user)
+                setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True)
                 document = setting.dataroom_document.document
                 watermark_enabled = setting.enable_watermark
             except serializers.ValidationError as e:
@@ -2389,7 +2326,7 @@ class WatermarkedPageRenderView(APIView):
             try:
                 # Security check: ensure the requested document is part of this dataroom
                 # and is visible according to the link's settings.
-                setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True, user=request.user)
+                setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True)
                 document = setting.dataroom_document.document
                 watermark_enabled_for_item = setting.enable_watermark
             except serializers.ValidationError as e:
@@ -2744,7 +2681,7 @@ class ShareLinkFileDownloadView(APIView):
                 return Response({"message": "dataroom_document_id is required for dataroom downloads."}, status=status.HTTP_400_BAD_REQUEST)
 
             try:
-                setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True, user=request.user)
+                setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True)
                 document = setting.dataroom_document.document
                 allow_download = setting.allow_download
                 enable_watermark = setting.enable_watermark
@@ -2908,18 +2845,6 @@ class DataroomFolderDownloadView(APIView):
             folder=folder, document__deleted_at__isnull=True
         ).select_related('document').prefetch_related('document__versions')
 
-        from permissions_rbac.dataroom_access import (
-            filter_public_dataroom_documents_for_user,
-            filter_public_dataroom_folders_for_user,
-        )
-
-        child_folders = filter_public_dataroom_folders_for_user(
-            request.user, link.dataroom, child_folders
-        )
-        child_docs = filter_public_dataroom_documents_for_user(
-            request.user, link.dataroom, child_docs
-        )
-
         settings_qs = ShareLinkDataroomSetting.objects.filter(share_link=link)
         folder_settings = {s.dataroom_folder_id: s for s in settings_qs.filter(dataroom_folder__in=child_folders)}
         doc_settings = {s.dataroom_document_id: s for s in settings_qs.filter(dataroom_document__in=child_docs)}
@@ -3009,14 +2934,6 @@ class DataroomFolderDownloadView(APIView):
             root_folder = DataroomFolder.objects.select_related('parent__parent__parent__parent').get(id=folder_id, dataroom=link.dataroom)
         except DataroomFolder.DoesNotExist:
             return Response({"message": "Folder not found in this dataroom."}, status=status.HTTP_404_NOT_FOUND)
-
-        if request.user and request.user.is_authenticated:
-            from permissions_rbac.dataroom_access import get_visible_dataroom_folder_or_404
-
-            try:
-                get_visible_dataroom_folder_or_404(request.user, str(root_folder.id))
-            except NotFound:
-                return Response({"message": "Folder not found in this dataroom."}, status=status.HTTP_404_NOT_FOUND)
 
         try:
             root_setting = link.dataroom_settings.get(dataroom_folder=root_folder)

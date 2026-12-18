@@ -6,10 +6,8 @@ from django.conf import settings
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
 
 from core.models import Organization
-from permissions_rbac.services import user_may_share_dataroom
 from datarooms.models import Dataroom
 from .models import (DataroomVisit, PageView, ShareLink,
                      QnAMessage, QnAThread,
@@ -376,31 +374,21 @@ class ShareLinkSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request and hasattr(request, 'user') and request.user and request.user.is_authenticated:
             user = request.user
-            from permissions_rbac.services import user_is_super_admin
-
-            is_org_super_admin = user_is_super_admin(user) and (
-                (document and document.organization_id == user.organization_id)
-                or (dataroom and dataroom.organization_id == user.organization_id)
-                or (self.instance and self.instance.organization_id == user.organization_id)
+            is_admin = getattr(user, 'role', '') == 'admin' and (
+                (document and document.organization_id == user.organization_id) or
+                (dataroom and dataroom.organization_id == user.organization_id) or
+                (self.instance and self.instance.organization_id == user.organization_id)
             )
             if not self.instance:
                 if document:
                     is_owner = document.created_by_id is not None and document.created_by_id == user.id
-                    if not (is_owner or is_org_super_admin):
-                        from permissions_rbac.catalogue import PERM_FILE_CREATE_SHARE_LINK
-                        from permissions_rbac.document_dataroom_access import (
-                            user_has_dataroom_document_permission,
-                        )
-
-                        if not user_has_dataroom_document_permission(
-                            user, str(document.id), PERM_FILE_CREATE_SHARE_LINK
-                        ):
-                            raise serializers.ValidationError(
-                                {'document': 'You do not have permission to share this document.'}
-                            )
+                    if not (is_owner or is_admin):
+                        raise serializers.ValidationError({'document': 'You do not have permission to share this document.'})
                 if dataroom:
-                    if not user_may_share_dataroom(user, dataroom):
-                        raise PermissionDenied('You do not have permission to share this dataroom.')
+                    is_owner = dataroom.created_by_id is not None and dataroom.created_by_id == user.id
+                    is_collaborator = dataroom.collaborators.filter(user=user).exists()
+                    if not (is_owner or is_admin or is_collaborator):
+                        raise serializers.ValidationError({'dataroom': 'You do not have permission to share this dataroom.'})
 
         enable_watermark = data.get('enable_watermark', self.instance.enable_watermark if self.instance else False)
         if document:

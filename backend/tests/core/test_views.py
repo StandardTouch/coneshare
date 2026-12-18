@@ -13,14 +13,15 @@ User = get_user_model()
 
 @pytest.fixture
 def admin_user(db, organization):
-    """Super Admin for org-scoped admin API tests (django is_staff not required)."""
-    from tests.datarooms.rbac_test_helpers import create_super_admin_user
-
-    return create_super_admin_user(
-        organization,
+    """Fixture for a user with staff and superuser privileges."""
+    return User.objects.create_user(
         username="admin@example.com",
         email="admin@example.com",
         password="password123",
+        organization=organization,
+        is_staff=True,
+        is_superuser=True,
+        role="admin",
     )
 
 
@@ -231,23 +232,13 @@ class TestUserViewSetPermissions:
         assert 'custom_file_size_quota_mb' in response.data
 
     def test_admin_can_update_role(self, api_client, admin_user, user):
-        """An admin can grant Super Admin to another user in the same org."""
-        from permissions_rbac.catalogue import ROLE_SLUG_SUPER_ADMIN
-        from permissions_rbac.models import DataroomRole
-        from permissions_rbac.services import user_is_super_admin
-
+        """An admin can update another user's role in the same org."""
         api_client.force_authenticate(user=admin_user)
-        super_role = DataroomRole.objects.get(
-            organization=user.organization, slug=ROLE_SLUG_SUPER_ADMIN
-        )
-        response = api_client.patch(
-            f'/api/v1/admin/users/{user.id}/',
-            {'organization_role_ids': [str(super_role.id)]},
-            format='json',
-        )
+        assert user.role == 'member'
+        response = api_client.patch(f'/api/v1/admin/users/{user.id}/', {'role': 'admin'}, format='json')
         assert response.status_code == status.HTTP_200_OK
         user.refresh_from_db()
-        assert user_is_super_admin(user) is True
+        assert user.role == 'admin'
 
     def test_admin_can_update_is_active(self, api_client, admin_user, user):
         """An admin can deactivate another user in the same org."""

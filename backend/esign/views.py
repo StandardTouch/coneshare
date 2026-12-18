@@ -15,7 +15,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError as DRFVa
 
 from core.models import User
 from core.permissions import APIKeyTierPermission
-from featuregates.services import ensure_signature_enabled_for_user
+from core.services import get_dynamic_setting
 from documents.models import Document, DocumentVersion
 from .models import (
     SignatureRequest, Signer, SignatureField,
@@ -42,9 +42,10 @@ from .tasks import (
 logger = logging.getLogger(__name__)
 
 
-def check_esign_enabled(user):
-    """Check if the user's role includes signature permission."""
-    ensure_signature_enabled_for_user(user)
+def check_esign_enabled():
+    """Check if e-signature feature is enabled."""
+    if not get_dynamic_setting('ESIGN_ENABLED'):
+        raise PermissionDenied(_("E-Signature feature is not enabled."))
 
 
 class SignatureRequestViewSet(viewsets.ModelViewSet):
@@ -54,7 +55,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, APIKeyTierPermission]
     
     def get_queryset(self):
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         user = self.request.user
         
@@ -108,8 +109,12 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         context['view_type'] = self.request.query_params.get('view', 'created')
         return context
     
+    def create(self, request, *args, **kwargs):
+        check_esign_enabled()
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         # Set document queryset for validation
         serializer.fields['document_id'].queryset = Document.objects.filter(
@@ -135,7 +140,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Update signature fields for a request in draft status.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         signature_request = self.get_object()
         
@@ -181,7 +186,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Send signature request to signers.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         signature_request = self.get_object()
         
@@ -240,7 +245,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Cancel/void signature request.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         signature_request = self.get_object()
         
@@ -261,7 +266,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Send reminder to pending signers.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         signature_request = self.get_object()
         
@@ -293,7 +298,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Get download URL for signed document.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         signature_request = self.get_object()
         
@@ -322,7 +327,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Get download URL for certificate of completion.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         signature_request = self.get_object()
         
@@ -351,7 +356,7 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
         """
         Get list of users in the organization for creating signature requests.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         from core.models import User
         users = User.objects.filter(
@@ -374,7 +379,7 @@ class SigningViewSet(viewsets.ViewSet):
         """
         Get signing page data by token.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         token = pk
         
         signer = get_object_or_404(Signer, token=token)
@@ -445,7 +450,7 @@ class SigningViewSet(viewsets.ViewSet):
         """
         Request OTP for signing.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         token = pk
         
         signer = get_object_or_404(Signer, token=token)
@@ -490,7 +495,7 @@ class SigningViewSet(viewsets.ViewSet):
         """
         Verify OTP for signing.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         token = pk
         
         signer = get_object_or_404(Signer, token=token)
@@ -565,7 +570,7 @@ class SigningViewSet(viewsets.ViewSet):
         """
         Submit signature.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         token = pk
         
         signer = get_object_or_404(Signer, token=token)
@@ -687,7 +692,7 @@ class SigningViewSet(viewsets.ViewSet):
         """
         Decline to sign.
         """
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         token = pk
         
         signer = get_object_or_404(Signer, token=token)
@@ -748,7 +753,7 @@ class FieldTemplateViewSet(viewsets.ModelViewSet):
     serializer_class = FieldTemplateSerializer
     
     def get_queryset(self):
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         return FieldTemplate.objects.filter(
             organization=self.request.user.organization,
@@ -756,7 +761,7 @@ class FieldTemplateViewSet(viewsets.ModelViewSet):
         )
     
     def perform_create(self, serializer):
-        check_esign_enabled(self.request.user)
+        check_esign_enabled()
         
         serializer.save(
             organization=self.request.user.organization,

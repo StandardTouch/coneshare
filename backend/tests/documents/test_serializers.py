@@ -178,7 +178,7 @@ class TestDocumentSerializer:
         doc_from_db = Document.objects.get(pk=doc.pk)
 
         serializer = DocumentSerializer(instance=doc_from_db, context=serializer_context)
-        with django_assert_num_queries(4):
+        with django_assert_num_queries(1):
             assert serializer.get_share_link_view_count(doc_from_db) == 1
 
     @patch('documents.models.get_dynamic_setting')

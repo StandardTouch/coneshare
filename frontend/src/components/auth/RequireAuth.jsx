@@ -50,7 +50,7 @@ function RequireAuth({ children, adminOnly = false }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (adminOnly && !user.is_super_admin) {
+  if (adminOnly && user.role !== "admin") {
     return <Navigate to="/" replace />;
   }
 

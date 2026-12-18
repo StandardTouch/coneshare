@@ -30,13 +30,15 @@ import { Progress } from '../components/ui/Progress';
 import { Pagination } from '../components/ui/Pagination';
 import { formatBytes } from '../lib/formatters';
 import { cn } from '../lib/utils';
-import { RoleMultiSelect } from '../components/admin/RoleSelect';
-import { buildRolePayload, displayRoleName, orgRoleIdsFromUser } from '../lib/adminOrgRoles';
+import { useBranding } from '../contexts/BrandingProvider';
+import { RoleSelect } from '../components/admin/RoleSelect';
+import { buildRolePayload, displayRoleName, roleSelectionFromUser } from '../lib/adminRoleLabels';
 
 function AddUserForm({
   onAddUser,
   onCancel,
-  orgRoles,
+  roleLabelsEnabled,
+  customRoles,
   inviteEmailEnabled,
 }) {
   const { t } = useTranslation();
@@ -46,19 +48,10 @@ function AddUserForm({
     email: '',
     name: '',
     password: '',
-    organizationRoleIds: [],
+    roleSelection: 'member',
     custom_file_size_quota_mb: '',
   });
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    const member = orgRoles.find((r) => r.slug === 'member');
-    if (member) {
-      setFormData((prev) => (
-        prev.organizationRoleIds?.length ? prev : { ...prev, organizationRoleIds: [member.id] }
-      ));
-    }
-  }, [orgRoles]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -69,13 +62,15 @@ function AddUserForm({
     e.preventDefault();
     setIsSaving(true);
     try {
-      const { organizationRoleIds, ...rest } = formData;
+      const { roleSelection, ...rest } = formData;
       const sendInvite = inviteEmailEnabled && credentialMode === 'invite';
       const payload = {
         ...rest,
         custom_file_size_quota_mb: formData.custom_file_size_quota_mb === '' ? null : parseInt(formData.custom_file_size_quota_mb, 10),
         send_invite: sendInvite,
-        ...buildRolePayload(organizationRoleIds),
+        ...(roleLabelsEnabled
+          ? buildRolePayload(roleSelection)
+          : { role: roleSelection === 'admin' ? 'admin' : 'member' }),
       };
       if (sendInvite) {
         delete payload.password;
@@ -187,12 +182,25 @@ function AddUserForm({
             <label htmlFor="role" className="mb-1 block text-sm font-medium">
               {t('admin.role')}
             </label>
-            <RoleMultiSelect
-              value={formData.organizationRoleIds}
-              onChange={(e) => setFormData((prev) => ({ ...prev, organizationRoleIds: e.target.value }))}
-              orgRoles={orgRoles}
-              disabled={isSaving}
-            />
+            {roleLabelsEnabled ? (
+              <RoleSelect
+                value={formData.roleSelection}
+                onChange={handleChange}
+                customRoles={customRoles}
+                disabled={isSaving}
+              />
+            ) : (
+              <Select
+                id="role"
+                name="roleSelection"
+                value={formData.roleSelection}
+                onChange={handleChange}
+                disabled={isSaving}
+              >
+                <option value="member">{t('admin.roleMember')}</option>
+                <option value="admin">{t('admin.roleAdmin')}</option>
+              </Select>
+            )}
           </div>
           <div>
             <label htmlFor="custom_file_size_quota_mb" className="mb-1 block text-sm font-medium">
@@ -290,7 +298,8 @@ function UserStorageUsage({ user }) {
 
 export function AdminUsersPage() {
   const { t } = useTranslation();
-  const [orgRoles, setOrgRoles] = useState([]);
+  const { roleLabelsEnabled } = useBranding();
+  const [customRoles, setCustomRoles] = useState([]);
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAddingUser, setIsAddingUser] = useState(false);
@@ -339,12 +348,16 @@ export function AdminUsersPage() {
   }, []);
 
   useEffect(() => {
+    if (!roleLabelsEnabled) {
+      setCustomRoles([]);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
-        const res = await api.getAdminRbacRoles({ page_size: 100 });
+        const res = await api.getAdminRoleLabels();
         if (!cancelled) {
-          setOrgRoles(res.data.results || res.data || []);
+          setCustomRoles(res.data.custom_roles || []);
         }
       } catch {
         // interceptor
@@ -353,7 +366,7 @@ export function AdminUsersPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [roleLabelsEnabled]);
 
   // Debounce search input
   useEffect(() => {
@@ -536,7 +549,7 @@ export function AdminUsersPage() {
     setEditingUserId(user.id);
     setEditedUserData({
       name: user.name,
-      organizationRoleIds: orgRoleIdsFromUser(user),
+      roleSelection: roleSelectionFromUser(user),
       is_active: user.is_active,
       custom_file_size_quota_mb: user.custom_file_size_quota_mb !== null ? String(user.custom_file_size_quota_mb) : '',
     });
@@ -559,11 +572,13 @@ export function AdminUsersPage() {
           : typeof rawQuota === 'string'
           ? (isNaN(parseInt(rawQuota, 10)) ? null : parseInt(rawQuota, 10))
           : rawQuota;
-      const { organizationRoleIds, ...restEdit } = editedUserData;
+      const { roleSelection, ...restEdit } = editedUserData;
       const payload = {
         ...restEdit,
         custom_file_size_quota_mb: normalizedQuota,
-        ...buildRolePayload(organizationRoleIds),
+        ...(roleLabelsEnabled
+          ? buildRolePayload(roleSelection)
+          : { role: roleSelection === 'admin' ? 'admin' : 'member' }),
       };
       await handleUpdateUser(userId, payload);
       setEditingUserId(null);
@@ -747,7 +762,8 @@ export function AdminUsersPage() {
         <AddUserForm
           onAddUser={handleAddUser}
           onCancel={() => setIsAddingUser(false)}
-          orgRoles={orgRoles}
+          roleLabelsEnabled={roleLabelsEnabled}
+          customRoles={customRoles}
           inviteEmailEnabled={inviteEmailEnabled}
         />
       )}
@@ -812,16 +828,26 @@ export function AdminUsersPage() {
                         {user.email}
                       </td>
                       <td className="p-4 text-muted-foreground w-28">
-                        <RoleMultiSelect
-                          value={editedUserData.organizationRoleIds}
-                          onChange={(e) => setEditedUserData((prev) => ({
-                            ...prev,
-                            organizationRoleIds: e.target.value,
-                          }))}
-                          orgRoles={orgRoles}
-                          disabled={savingUserId === user.id}
-                          className="w-full"
-                        />
+                        {roleLabelsEnabled ? (
+                          <RoleSelect
+                            value={editedUserData.roleSelection}
+                            onChange={handleEditDataChange}
+                            customRoles={customRoles}
+                            disabled={savingUserId === user.id}
+                            className="w-full"
+                          />
+                        ) : (
+                          <Select
+                            name="roleSelection"
+                            value={editedUserData.roleSelection}
+                            onChange={handleEditDataChange}
+                            disabled={savingUserId === user.id}
+                            className="w-full"
+                          >
+                            <option value="member">{t('admin.roleMember')}</option>
+                            <option value="admin">{t('admin.roleAdmin')}</option>
+                          </Select>
+                        )}
                       </td>
                       <td className="p-4 text-muted-foreground w-24">
                         <Select

@@ -1,6 +1,4 @@
 import os
-from unittest.mock import MagicMock, patch
-
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.settings import api_settings
@@ -17,23 +15,6 @@ User = get_user_model()
 
 DEFAULT_TEST_PASSWORD = "StrongPassword123!"
 
-# These tests are order-sensitive in the full suite; run them early.
-_EARLY_TEST_NODE_IDS = (
-    'test_preview_data_markdown',
-    'test_get_document_preview_data_success',
-    'test_get_document_preview_data_for_image_document',
-    'test_document_lifecycle_updates_user_size',
-    'test_manager_can_upload_to_root',
-    'test_get_share_link_data_markdown_document',
-)
-
-
-def pytest_collection_modifyitems(items):
-    def sort_key(item):
-        return (0 if any(token in item.nodeid for token in _EARLY_TEST_NODE_IDS) else 1, item.nodeid)
-
-    items.sort(key=sort_key)
-
 
 @pytest.fixture(autouse=True, scope="session")
 def ensure_mo_catalogs_compiled():
@@ -44,15 +25,6 @@ def ensure_mo_catalogs_compiled():
             mo_path = os.path.join(BASE_LOCALE, entry, 'LC_MESSAGES', 'django.mo')
             if os.path.exists(po_path):
                 make_mo(po_path, mo_path)
-
-
-@pytest.fixture(autouse=True)
-def clear_rbac_and_app_caches():
-    from django.core.cache import cache
-
-    cache.clear()
-    yield
-    cache.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -83,58 +55,6 @@ def disable_drf_rate_limiting(settings):
 
 
 @pytest.fixture(autouse=True)
-def sync_user_organization_role_to_assignments(db):
-    """Mirror legacy organization_role FK into org-wide assignments for tests."""
-    from django.db.models.signals import post_save
-    from django.dispatch import receiver
-
-    from permissions_rbac.models import UserRoleAssignment
-    from permissions_rbac.services import set_org_wide_role_assignments
-
-    @receiver(post_save, sender=User)
-    def _sync_org_role(sender, instance, **kwargs):
-        if not instance.organization_role_id:
-            return
-        fk = str(instance.organization_role_id)
-        current = list(
-            UserRoleAssignment.objects.filter(user=instance, dataroom__isnull=True).values_list(
-                'role_id', flat=True
-            )
-        )
-        current_str = [str(rid) for rid in current]
-        if current_str == [fk]:
-            return
-        if len(current) > 1:
-            return
-        set_org_wide_role_assignments(instance, [fk])
-
-    yield
-    post_save.disconnect(_sync_org_role, sender=User)
-
-
-@pytest.fixture(autouse=True)
-def mock_fileserver_unless_dedicated_tests(request):
-    """Most integration tests do not need a live Go core file service."""
-    module_name = getattr(request.module, '__name__', '') or ''
-    if 'test_fileserver' in module_name:
-        yield
-        return
-    mocks = {
-        'generate_upload_url': MagicMock(return_value='http://mock.test/upload'),
-        'generate_download_url': MagicMock(return_value='http://mock.test/download'),
-        'generate_preview_url': MagicMock(return_value='http://mock.test/preview'),
-        'get_file_info': MagicMock(return_value={'size': 1024, 'content_type': 'application/pdf'}),
-        'delete_file': MagicMock(return_value=None),
-    }
-    with patch.multiple('documents.fileserver.fileserver_client', **mocks):
-        with patch(
-            'documents.services.fileserver_client.generate_download_url',
-            return_value='http://mock.test/download',
-        ):
-            yield
-
-
-@pytest.fixture(autouse=True)
 def relax_password_validators(settings):
     """Use relaxed password validators during pytest runs to allow simple passwords in test assertions."""
     settings.AUTH_PASSWORD_VALIDATORS = [
@@ -156,34 +76,13 @@ def organization(db):
 
 @pytest.fixture
 def user(organization):
-    """Fixture to create a standard user with full system permissions for integration tests."""
-    from permissions_rbac.catalogue import ALL_SYSTEM_PERMISSIONS
-    from permissions_rbac.models import DataroomRole, DataroomRolePermission
-    from permissions_rbac.seed import ensure_default_roles_for_organization
-
-    ensure_default_roles_for_organization(organization)
-    role, _ = DataroomRole.objects.get_or_create(
-        organization=organization,
-        slug='integration-member',
-        defaults={'name': 'Integration Member', 'is_system': False},
-    )
-    DataroomRolePermission.objects.filter(role=role).delete()
-    DataroomRolePermission.objects.bulk_create(
-        [
-            DataroomRolePermission(role=role, permission=perm, scope='')
-            for perm in ALL_SYSTEM_PERMISSIONS
-        ]
-    )
-    user = User.objects.create_user(
+    """Fixture to create a standard user."""
+    return User.objects.create_user(
         username="test@example.com",
         email="test@example.com",
         password="password",
-        organization=organization,
+        organization=organization
     )
-    from permissions_rbac.services import set_org_wide_role_assignments
-
-    set_org_wide_role_assignments(user, [str(role.id)])
-    return user
 
 
 @pytest.fixture
@@ -198,21 +97,14 @@ def user2(organization):
 
 
 @pytest.fixture
-def make_super_admin(organization):
-    from tests.datarooms.rbac_test_helpers import create_super_admin_user
-
-    return lambda **kwargs: create_super_admin_user(organization, **kwargs)
-
-
-@pytest.fixture
 def admin_user(organization):
-    """Fixture to create a Super Admin user (Admin Panel access)."""
-    from tests.datarooms.rbac_test_helpers import create_super_admin_user
-
-    return create_super_admin_user(
-        organization,
+    """Fixture to create an admin user."""
+    return User.objects.create_user(
         username="admin@example.com",
         email="admin@example.com",
+        password="password",
+        role='admin',
+        organization=organization
     )
 
 

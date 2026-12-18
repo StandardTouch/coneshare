@@ -1,26 +1,14 @@
-import django.db.models.deletion
-from django.conf import settings
-from django.db import migrations, models
+# Stub migration preserving history after removal of permissions_rbac.
+# Existing databases already have this migration recorded; core.0010_remove_rbac
+# cleans up the organization_role_id column and permissions_rbac tables.
+
+from django.db import migrations
 
 
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('permissions_rbac', '0003_remove_legacy_rbac_toggles'),
         ('core', '0008_alter_user_language'),
     ]
 
-    operations = [
-        migrations.AddField(
-            model_name='user',
-            name='organization_role',
-            field=models.ForeignKey(
-                blank=True,
-                help_text='Default organization role (permissions template for dataroom access and site actions).',
-                null=True,
-                on_delete=django.db.models.deletion.SET_NULL,
-                related_name='organization_members',
-                to='permissions_rbac.dataroomrole',
-            ),
-        ),
-    ]
+    operations = []

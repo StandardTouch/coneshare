@@ -245,10 +245,7 @@ export const getDocumentVersions = (documentId, page = 1) =>
 
 export const getDocumentDownloadUrl = (id) => api.get(`/documents/${id}/download/`);
 
-export const getDocumentDetails = (id, { dataroomId } = {}) => {
-  const params = dataroomId ? { dataroom_id: dataroomId } : undefined;
-  return api.get(`/documents/${id}/`, { params });
-};
+export const getDocumentDetails = (id) => api.get(`/documents/${id}/`);
 
 export const getDocumentStatus = (id) => api.get(`/documents/${id}/status/`);
 
@@ -575,8 +572,6 @@ export const updateDataroomDocument = (id, data) => api.patch(`/dataroom-documen
 export const updateDataroom = (id, data) => api.patch(`/datarooms/${id}/`, data);
 export const getDataroomCollaborators = (dataroomId) => api.get(`/datarooms/${dataroomId}/collaborators/`);
 export const addDataroomCollaborators = (dataroomId, data) => api.post(`/datarooms/${dataroomId}/collaborators/`, data);
-export const updateDataroomCollaboratorRoles = (dataroomId, userId, dataroom_role_ids) =>
-  api.patch(`/datarooms/${dataroomId}/collaborators/${userId}/roles/`, { dataroom_role_ids });
 export const removeDataroomCollaborator = (dataroomId, userId) => api.delete(`/datarooms/${dataroomId}/collaborators/${userId}/`);
 export const transferDataroomOwnership = (dataroomId, newOwnerId) => api.post(`/datarooms/${dataroomId}/transfer-ownership/`, { new_owner_id: newOwnerId });
 export const getEligibleCollaborators = (dataroomId, query = '') => api.get(`/datarooms/${dataroomId}/eligible-collaborators/`, { params: query ? { q: query } : {} });
@@ -658,7 +653,6 @@ export const reorderDataroomBannerImages = (dataroomId, items) =>
 export const deleteDataroom = (id) => api.delete(`/datarooms/${id}/`);
 export const upgradeDataroomStorage = (id) => api.post(`/datarooms/${id}/upgrade-storage/`);
 export const addContentToDataroom = (id, data) => api.post(`/datarooms/${id}/add-content/`, data);
-export const attachCloudImportToDataroom = (id, data) => api.post(`/datarooms/${id}/attach-cloud-import/`, data);
 export const removeContentFromDataroom = (id, data) => api.post(`/datarooms/${id}/remove-content/`, data);
 export const moveDataroomContent = (id, data) => api.post(`/datarooms/${id}/move-content/`, data);
 export const reorderDataroomItems = (id, data) => api.post(`/datarooms/${id}/reorder-items/`, data);
@@ -763,27 +757,6 @@ export const getAdminRoleLabels = () => api.get('/admin/role-labels/');
 export const createAdminRoleLabel = (data) => api.post('/admin/role-labels/', data);
 export const updateAdminRoleLabel = (id, data) => api.patch(`/admin/role-labels/${id}/`, data);
 export const deleteAdminRoleLabel = (id) => api.delete(`/admin/role-labels/${id}/`);
-export const getAdminRbacRoles = (params = {}) => api.get('/admin/rbac/roles/', { params });
-export const getAdminRbacRole = (roleId) => api.get(`/admin/rbac/roles/${roleId}/`);
-export const createAdminRbacRole = (data) =>
-  api.post('/admin/rbac/roles/', data, { skipGlobalErrorToast: true });
-export const updateAdminRbacRole = (roleId, data) => api.patch(`/admin/rbac/roles/${roleId}/`, data);
-export const deleteAdminRbacRole = (roleId) => api.delete(`/admin/rbac/roles/${roleId}/`);
-export const getAdminRbacPermissionCatalog = () => api.get('/admin/rbac/roles/permission-catalog/');
-export const getAdminRbacMatrix = () => api.get('/admin/rbac/roles/matrix/');
-export const updateAdminRbacRolePermissions = (roleId, data) =>
-  api.put(`/admin/rbac/roles/${roleId}/permissions/`, data);
-export const resetAdminRbacDefaults = () => api.post('/admin/rbac/roles/reset-defaults/');
-export const updateAdminSitePermissions = (data) => api.put('/admin/rbac/roles/site-permissions/', data);
-export const getDataroomRoleOptions = (dataroomId) => api.get(`/datarooms/${dataroomId}/role-options/`);
-export const getAdminRbacAuditLog = () => api.get('/admin/rbac/audit-log/');
-export const getAdminUserAccessReport = (params = {}) =>
-  api.get('/admin/rbac/user-access-report/', { params });
-export const exportAdminUserAccessReportCsv = (params = {}) =>
-  api.get('/admin/rbac/user-access-report/', {
-    params: { ...params, export: 'csv' },
-    responseType: 'blob',
-  });
 export const getAdminLoginActivities = (page = 1) => api.get(`/admin/login-activities/?page=${page}`);
 export const getAdminSecurityThreatEvents = ({ page = 1, status = '', severity = '', eventType = '' } = {}) => {
   const params = { page };

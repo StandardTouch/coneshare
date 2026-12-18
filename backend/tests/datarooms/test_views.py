@@ -72,11 +72,12 @@ class TestDataroomViewSet:
         names = [item['name'] for item in response.data]
         assert names == ["Third Room", "Second Room", "First Room"]
 
-    def test_create_dataroom(self, admin_api_client, admin_user, organization):
-        """Organization admins may create datarooms under default RBAC site grants."""
+    @patch('datarooms.dataroom_create_policy.get_dynamic_setting', return_value=False)
+    def test_create_dataroom(self, _mock_setting, api_client, user, organization):
+        """Test creating a new dataroom when admin-only creation is disabled."""
         assert Dataroom.objects.count() == 0
         data = {'name': 'New API Dataroom'}
-        response = admin_api_client.post('/api/v1/datarooms/', data)
+        response = api_client.post('/api/v1/datarooms/', data)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['name'] == 'New API Dataroom'
@@ -84,7 +85,7 @@ class TestDataroomViewSet:
 
         dataroom = Dataroom.objects.first()
         assert dataroom.organization == organization
-        assert dataroom.created_by == admin_user
+        assert dataroom.created_by == user
 
     def test_update_dataroom_branding_fields(self, api_client, dataroom):
         url = f'/api/v1/datarooms/{dataroom.id}/'
@@ -169,8 +170,10 @@ class TestDataroomViewSet:
             doc = Document.objects.create(name=f"Doc {i}", organization=organization, created_by=user)
             DataroomDocument.objects.create(dataroom=dataroom, document=doc, folder=target_folder, name=doc.name)
 
-        # 1 (get folder + dataroom via select_related) + 1 (folder parent map for serializers)
-        # + 1 (get children) + 1 (get documents) + 1 (check item-order rows) + RBAC role grants cache
+        # The number of queries should remain constant regardless of document count.
+        # Current expected queries:
+        # 1 (get folder + dataroom via select_related) + 2 (ancestor chain) + 1 (AppConfiguration for modify policy)
+        # + 1 (get children) + 1 (get documents) + 1 (check item-order rows for this scope) = 7
         with django_assert_num_queries(7):
             url = f'/api/v1/dataroom-folders/{target_folder.id}/'
             response = api_client.get(url)
@@ -2201,9 +2204,11 @@ class TestDataroomFolderMtimeUpdates:
             })
             assert res.status_code == status.HTTP_200_OK
 
-    def test_dataroom_storage_version_defaults_and_vault_hierarchy(self, admin_api_client, admin_user, organization):
+    @patch('datarooms.dataroom_create_policy.get_dynamic_setting', return_value=False)
+    def test_dataroom_storage_version_defaults_and_vault_hierarchy(self, _mock_setting, api_client, user, organization):
         """Test newly created dataroom defaults to storage_version=2 and uses __datarooms__ vault."""
-        res = admin_api_client.post('/api/v1/datarooms/', {'name': 'Modern Vault Dataroom'})
+        api_client.force_authenticate(user=user)
+        res = api_client.post('/api/v1/datarooms/', {'name': 'Modern Vault Dataroom'})
         assert res.status_code == status.HTTP_201_CREATED
         assert res.data['storage_version'] == 2
 
@@ -2213,7 +2218,7 @@ class TestDataroomFolderMtimeUpdates:
         # Finalize direct upload into v2 dataroom
         from datarooms.views import DataroomViewSet
         view = DataroomViewSet()
-        vault_folder = view._ensure_library_folder_path(admin_user, dataroom, relative_path="Subfolder/file.pdf")
+        vault_folder = view._ensure_library_folder_path(user, dataroom, relative_path="Subfolder/file.pdf")
         assert vault_folder.parent.name == str(dataroom.id)
         assert vault_folder.parent.parent.name == "__datarooms__"
         assert vault_folder.parent.created_by is None

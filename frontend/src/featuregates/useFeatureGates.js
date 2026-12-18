@@ -7,22 +7,15 @@ export function useFeatureGates() {
     apiKeysEnabled,
     automationEnabled,
     fileRequestsEnabled,
-    documentsEnabled,
-    trashEnabled,
-    signatureEnabled,
   } = useBranding();
   const { user } = useUser();
-
-  const isAuthenticated = Boolean(user);
+  const isAdmin = user?.role === 'admin';
 
   return {
-    canAccessFileRequests: isAuthenticated && fileRequestsEnabled !== false,
-    canAccessApiKeys: isAuthenticated && apiKeysEnabled !== false,
-    canAccessAutomations: isAuthenticated && automationEnabled !== false,
-    canAccessMcpSetup: isAuthenticated && apiKeysEnabled !== false,
-    canAccessApiDocs: isAuthenticated && swaggerEnabled !== false,
-    canAccessDocuments: isAuthenticated && documentsEnabled !== false,
-    canAccessTrash: isAuthenticated && trashEnabled !== false,
-    canAccessSignatures: isAuthenticated && signatureEnabled !== false,
+    canAccessFileRequests: fileRequestsEnabled !== false,
+    canAccessApiKeys: isAdmin && apiKeysEnabled !== false,
+    canAccessAutomations: isAdmin && automationEnabled !== false,
+    canAccessMcpSetup: isAdmin && apiKeysEnabled !== false,
+    canAccessApiDocs: isAdmin && swaggerEnabled !== false,
   };
 }

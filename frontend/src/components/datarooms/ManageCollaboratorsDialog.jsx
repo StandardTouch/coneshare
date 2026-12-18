@@ -31,8 +31,6 @@ import {
   addDataroomCollaborators,
   removeDataroomCollaborator,
   getEligibleCollaborators,
-  getDataroomRoleOptions,
-  updateDataroomCollaboratorRoles,
   getAdminDataroomCollaborators,
   addAdminDataroomCollaborators,
   removeAdminDataroomCollaborator,
@@ -65,12 +63,9 @@ export function ManageCollaboratorsDialog({
   const [collabToRemove, setCollabToRemove] = useState(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [isLeavingDataroom, setIsLeavingDataroom] = useState(false);
-  const [roleOptions, setRoleOptions] = useState([]);
-  const [selectedRoleIds, setSelectedRoleIds] = useState([]);
-  const [editingRolesForUserId, setEditingRolesForUserId] = useState(null);
-  const [editingRoleIds, setEditingRoleIds] = useState([]);
+
   const isOwner = isDataroomOwner(dataroom, currentUser);
-  const isOrgAdmin = currentUser?.is_super_admin;
+  const isOrgAdmin = currentUser?.role === 'admin';
   const canManage = isOwner || isOrgAdmin || isAdmin;
 
   const fetchCollaborators = useCallback(async () => {
@@ -106,9 +101,6 @@ export function ManageCollaboratorsDialog({
       fetchCollaborators();
       if (canManage) {
         fetchEligibleUsers(debouncedSearch);
-        getDataroomRoleOptions(dataroom.id)
-          .then((res) => setRoleOptions(Array.isArray(res.data) ? res.data : res.data?.results || []))
-          .catch(() => setRoleOptions([]));
       }
     }
   }, [isOpen, dataroom?.id, canManage, debouncedSearch, fetchCollaborators, fetchEligibleUsers]);
@@ -135,10 +127,7 @@ export function ManageCollaboratorsDialog({
     if (selectedUserIds.length === 0) return;
     setIsAdding(true);
     try {
-      const payload = {
-        user_ids: selectedUserIds,
-        ...(selectedRoleIds.length ? { dataroom_role_ids: selectedRoleIds } : {}),
-      };
+      const payload = { user_ids: selectedUserIds };
       if (isAdmin) {
         await addAdminDataroomCollaborators(dataroom.id, payload);
       } else {
@@ -305,32 +294,6 @@ export function ManageCollaboratorsDialog({
                   </p>
                 ) : null}
 
-                {canManage && roleOptions.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-dashed">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Extra roles for this dataroom (optional)
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {roleOptions.map((role) => (
-                        <label key={role.id} className="flex items-center gap-1.5 text-xs">
-                          <input
-                            type="checkbox"
-                            checked={selectedRoleIds.includes(role.id)}
-                            onChange={() => {
-                              setSelectedRoleIds((prev) => (
-                                prev.includes(role.id)
-                                  ? prev.filter((id) => id !== role.id)
-                                  : [...prev, role.id]
-                              ));
-                            }}
-                          />
-                          {role.name}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 {/* Selected chips and Submit button */}
                 {selectedUserIds.length > 0 && (
                   <div className="flex items-center justify-between pt-1">
@@ -441,38 +404,14 @@ export function ManageCollaboratorsDialog({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 flex-wrap justify-end">
-                          {(collab.dataroom_roles?.length
-                            ? collab.dataroom_roles
-                            : collab.dataroom_role
-                              ? [collab.dataroom_role]
-                              : []
-                          ).map((role) => (
-                            <Badge key={role.id} variant="outline" className="text-xs font-normal">
-                              {role.name}
-                            </Badge>
-                          ))}
-                          {!collab.dataroom_roles?.length && !collab.dataroom_role && (
-                            <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
-                              {t('datarooms.collaboratorRole')}
-                            </Badge>
-                          )}
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="text-xs font-normal">
+                            {t('datarooms.collaboratorRole')}
+                          </Badge>
 
                           {/* Action buttons */}
                           {canManage && !isSelf && (
                             <div className="flex items-center gap-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 text-xs"
-                                onClick={() => {
-                                  const ids = (collab.dataroom_roles || []).map((r) => r.id);
-                                  setEditingRolesForUserId(memberUser.id);
-                                  setEditingRoleIds(ids);
-                                }}
-                              >
-                                Roles
-                              </Button>
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -508,52 +447,6 @@ export function ManageCollaboratorsDialog({
       </Dialog>
 
       {/* Confirmation Dialog for Removing Collaborator */}
-      <Dialog open={Boolean(editingRolesForUserId)} onOpenChange={() => setEditingRolesForUserId(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Room-specific roles</DialogTitle>
-            <DialogDescription>Optional extra roles for this dataroom only.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 max-h-48 overflow-y-auto">
-            {roleOptions.map((role) => (
-              <label key={role.id} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={editingRoleIds.includes(role.id)}
-                  onChange={() => {
-                    setEditingRoleIds((prev) => (
-                      prev.includes(role.id)
-                        ? prev.filter((id) => id !== role.id)
-                        : [...prev, role.id]
-                    ));
-                  }}
-                />
-                {role.name}
-              </label>
-            ))}
-          </div>
-          <Button
-            className="w-full"
-            onClick={async () => {
-              try {
-                await updateDataroomCollaboratorRoles(
-                  dataroom.id,
-                  editingRolesForUserId,
-                  editingRoleIds
-                );
-                toast.success('Roles updated');
-                setEditingRolesForUserId(null);
-                await fetchCollaborators();
-              } catch {
-                // interceptor
-              }
-            }}
-          >
-            Save roles
-          </Button>
-        </DialogContent>
-      </Dialog>
-
       <ConfirmationDialog
         isOpen={!!collabToRemove}
         onOpenChange={() => setCollabToRemove(null)}

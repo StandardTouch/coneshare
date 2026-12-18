@@ -12,8 +12,6 @@ vi.mock('../../../services/api', () => ({
   addDataroomCollaborators: vi.fn(),
   removeDataroomCollaborator: vi.fn(),
   transferDataroomOwnership: vi.fn(),
-  getDataroomRoleOptions: vi.fn(),
-  updateDataroomCollaboratorRoles: vi.fn(),
 }));
 
 vi.mock('../../../contexts/UserProvider', () => ({
@@ -44,8 +42,6 @@ describe('CollaboratorsAvatarGroup', () => {
       },
     });
     api.getEligibleCollaborators.mockResolvedValue({ data: [] });
-    api.getDataroomRoleOptions.mockResolvedValue({ data: [] });
-    api.updateDataroomCollaboratorRoles.mockResolvedValue({ data: {} });
   });
 
   it('renders owner and collaborator avatars and collaborator button', () => {

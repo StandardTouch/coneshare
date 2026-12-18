@@ -18,7 +18,8 @@ import { Input } from '../components/ui/Input';
 import { useDebounce } from '../hooks/useDebounce';
 import { getDatarooms, deleteDataroom, removeDataroomCollaborator } from '../services/api';
 import { useUser } from '../contexts/UserProvider';
-import { formatDate, getAvatarInitial, isDataroomOwner, isDataroomCollaborator, canShareDataroom, canRenameDataroom, canDeleteDataroom } from '../utils/formatters';
+import { useBranding } from '../contexts/BrandingProvider';
+import { formatDate, getAvatarInitial, isDataroomOwner, isDataroomCollaborator } from '../utils/formatters';
 
 function DataroomCardIcon({ dataroom }) {
   const [hasError, setHasError] = useState(false);
@@ -138,7 +139,9 @@ export function DataroomsPage() {
     }
   };
 
-  const canCreateDataroom = Boolean(currentUser?.can_create_dataroom);
+  const isOrgAdmin = currentUser?.role === 'admin';
+  const { dataroomCreateAdminOnly } = useBranding();
+  const canCreateDataroom = isOrgAdmin || !dataroomCreateAdminOnly;
 
   return (
     <TooltipProvider>
@@ -147,7 +150,7 @@ export function DataroomsPage() {
         <div>
           <h1 className="text-2xl font-semibold">{t('datarooms.title')}</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {canCreateDataroom ? t('datarooms.addDescription') : t('datarooms.listDescriptionNoCreate')}
+            {t('datarooms.addDescription')}
           </p>
         </div>
         {canCreateDataroom && (
@@ -218,14 +221,12 @@ export function DataroomsPage() {
               {currentScope === 'created_by_me' ? t('datarooms.noDatarooms') : t('datarooms.noDataroomsFound')}
             </h3>
             <p className="mt-1.5 text-sm text-muted-foreground max-w-sm">
-              {canCreateDataroom ? t('datarooms.getStartedNotice') : t('datarooms.noCreatePermissionNotice')}
+              {t('datarooms.getStartedNotice')}
             </p>
-            {canCreateDataroom && (
             <Button className="mt-5 gap-2" onClick={() => setIsAddDataroomOpen(true)}>
               <PlusIcon className="h-4 w-4" />
               {t('datarooms.addDataroom')}
             </Button>
-            )}
           </div>
         )
       ) : (
@@ -233,9 +234,7 @@ export function DataroomsPage() {
           {datarooms.map((dataroom) => {
             const isOwner = isDataroomOwner(dataroom, currentUser);
             const isCollaborator = isDataroomCollaborator(dataroom, currentUser);
-            const canDelete = canDeleteDataroom(dataroom, currentUser);
-            const canRename = canRenameDataroom(dataroom, currentUser);
-            const canShare = canShareDataroom(dataroom, currentUser);
+            const canDelete = isOwner || isOrgAdmin;
 
             return (
               <div
@@ -280,7 +279,6 @@ export function DataroomsPage() {
                           align="end"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {canRename && (
                           <DropdownMenu.Item
                             onClick={() => setDataroomToRename(dataroom)}
                             className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
@@ -288,8 +286,6 @@ export function DataroomsPage() {
                             <Pencil className="h-4 w-4" />
                             <span>{t('documents.rename')}</span>
                           </DropdownMenu.Item>
-                          )}
-                          {canShare && (
                           <DropdownMenu.Item
                             onClick={() => navigate(`/datarooms/${dataroom.id}?tab=links&openCreateLink=true`)}
                             className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
@@ -297,11 +293,8 @@ export function DataroomsPage() {
                             <Share2 className="h-4 w-4" />
                             <span>{t('documents.share')}</span>
                           </DropdownMenu.Item>
-                          )}
 
-                          {(canRename || canShare) && (
                           <DropdownMenu.Separator className="my-1 h-px bg-gray-200 dark:bg-gray-700" />
-                          )}
 
                           {canDelete ? (
                             <DropdownMenu.Item

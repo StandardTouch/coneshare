@@ -45,8 +45,7 @@
     "showAllFolders": "Toon alle {{count}} mappen",
     "showLess": "Minder tonen",
     "showingCount": "{{count}} weergegeven",
-    "actionsFor": "Acties voor {{name}}",
-    "page": "Page"
+    "actionsFor": "Acties voor {{name}}"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -146,9 +145,7 @@
     "qnaSubtitle": "Laat kijkers via deze link vragen stellen.",
     "qnaDisabledForDataroom": "Q&A is uitgeschakeld voor deze dataroom.",
     "linkCreated": "Link aangemaakt.",
-    "linkUpdated": "Link bijgewerkt.",
-    "allowPrint": "Allow printing",
-    "allowPrintSubtitle": "Hides print and blocks browser printing. Screenshots can't be prevented; use a watermark for extra protection."
+    "linkUpdated": "Link bijgewerkt."
   },
   "qna": {
     "title": "Q&A",
@@ -212,8 +209,7 @@
     "usedQuota": "{{size}} gebruikt",
     "unlimited": "Onbeperkt",
     "toggleSidebar": "Zijbalk in- of uitklappen",
-    "pressToToggleSidebar": "Druk op ] om de zijbalk in of uit te klappen",
-    "signatures": "Signatures"
+    "pressToToggleSidebar": "Druk op ] om de zijbalk in of uit te klappen"
   },
   "settings": {
     "title": "Gebruikersinstellingen",
@@ -334,9 +330,7 @@
     "setPasswordFailed": "Could not set your password.",
     "inviteLinkInvalid": "This invite link is invalid or has expired.",
     "backToSignIn": "Back to sign in",
-    "passwordSetSignInPrompt": "Your password is set. Sign in with your new credentials.",
-    "inviteLinkExpired": "This invite link has expired.",
-    "inviteLinkUsed": "This invite link has already been used."
+    "passwordSetSignInPrompt": "Your password is set. Sign in with your new credentials."
   },
   "documents": {
     "title": "Documenten",
@@ -457,8 +451,6 @@
     "noSharedDatarooms": "Geen gedeelde datarooms",
     "noSharedDataroomsNotice": "Datarooms die teamgenoten of partners met u delen, verschijnen hier.",
     "getStartedNotice": "Begin met het aanmaken van uw eerste dataroom.",
-    "noCreatePermissionNotice": "U hebt geen toestemming om een dataroom aan te maken.",
-    "listDescriptionNoCreate": "Datarooms waarvan u deel uitmaakt, staan hier.",
     "createdOn": "Aangemaakt op {{date}}",
     "deleteConfirmTitle": "\"{{name}}\" verwijderen?",
     "deleteConfirmDescription": "Deze actie kan niet ongedaan worden gemaakt. De dataroom en alle inhoud worden definitief verwijderd.",
@@ -884,8 +876,7 @@
     "loading": "Laden...",
     "restrictedConfidential": "VERTROUWELIJK BEPERKT",
     "bannerGallery": "Interactieve bannergalerij",
-    "goToSlide": "Ga naar dia {{number}}",
-    "printDisabledNotice": "Printing is disabled for this document."
+    "goToSlide": "Ga naar dia {{number}}"
   },
   "viewSessions": {
     "unknownLocation": "Onbekende locatie",
@@ -1182,30 +1173,7 @@
       "NEXT_CLOUD_CLIENT_ID": "Client-ID voor de Nextcloud-integratie.",
       "NEXT_CLOUD_CLIENT_SECRET": "Clientgeheim voor de Nextcloud-integratie.",
       "ENABLE_PUBLIC_SIGNUP": "Openbare registratie met e-mailverificatie inschakelen.",
-      "FLATTEN_WATERMARKED_DOWNLOADS": "Indien ingeschakeld worden pdf-downloads met watermerk afgevlakt (gerasterd naar JPEG's en opnieuw samengesteld tot pdf) om te voorkomen dat het watermerk wordt verwijderd.",
-      "ESIGN_ENABLED": "Enable electronic signature feature. When OFF, all esign UI is hidden and all esign API endpoints return 404/403.",
-      "ROLE_LABELS_ENABLED": "Enable custom display role labels in the admin panel. When OFF, role label UI and API endpoints are hidden.",
-      "AUTOMATION_ENABLED": "Enable automation rules (admin-only). When OFF, automation UI and API endpoints are hidden.",
-      "API_KEYS_ENABLED": "Enable API keys and MCP setup (admin-only). When OFF, MCP/API key UI is hidden and cs_live_ Bearer requests are rejected; JWT and normal browsing keep working.",
-      "FILE_REQUESTS_ENABLED": "Enable file request collections and public upload links. When OFF, file request UI and anonymous upload URLs are blocked.",
-      "SWAGGER_ENABLED": "Enable OpenAPI schema and Swagger/ReDoc documentation. When OFF, those URLs return 404."
-    },
-    "groupFeatures": "Features",
-    "groupFeaturesHelp": "Enable or disable product features for this deployment.",
-    "roles": {
-      "nav": "Roles",
-      "title": "Roles",
-      "subtitle": "Manage organization roles and permissions. Roles apply to users across every dataroom.",
-      "addRole": "Add role",
-      "name": "Name",
-      "description": "Description",
-      "users": "Users",
-      "systemRole": "System",
-      "createSuccess": "Role created.",
-      "updateSuccess": "Role updated.",
-      "deleteSuccess": "Role deleted.",
-      "deleteTitle": "Delete role?",
-      "deleteDescription": "This cannot be undone. Roles assigned to users must be reassigned first."
+      "FLATTEN_WATERMARKED_DOWNLOADS": "Indien ingeschakeld worden pdf-downloads met watermerk afgevlakt (gerasterd naar JPEG's en opnieuw samengesteld tot pdf) om te voorkomen dat het watermerk wordt verwijderd."
     }
   },
   "uploads": {
@@ -1231,10 +1199,7 @@
     "exportCount_other": "Exporteren ({{count}})",
     "exportSuccess": "Bestandsexport gestart.",
     "loadConnectionsFailed": "Gekoppelde opslagaccounts laden mislukt.",
-    "loadFoldersFailed": "Mappen laden mislukt. Probeer het opnieuw.",
-    "pickerModeNotice": "Click the export button below to choose a destination folder in Google Drive.",
-    "selectingFolder": "Selecting folder...",
-    "selectFolder": "Select Destination Folder"
+    "loadFoldersFailed": "Mappen laden mislukt. Probeer het opnieuw."
   },
   "cloudImport": {
     "title": "Importeren uit {{provider}}",
@@ -1243,17 +1208,7 @@
     "retry": "Opnieuw proberen",
     "back": "Terug",
     "import": "Importeren",
-    "importStarted": "Import gestart voor \"{{name}}\". Het verschijnt binnenkort in uw documentenlijst.",
-    "pickerDescription": "Select a file to import from {{provider}}",
-    "pickerModeNotice": "Click the button below to open the Google Drive file picker and select a file to import.",
-    "openPicker": "Open {{provider}} Picker",
-    "pickerNotReady": "Google Drive Picker is still loading. Please try again in a moment.",
-    "pickerFailed": "Failed to open Google Drive Picker. Please try again.",
-    "reconnectRequired": "Your Google Drive authorization has expired. Please reconnect your account in Settings.",
-    "noConnection": "No cloud connection selected.",
-    "importing": "Importing...",
-    "loading": "Loading...",
-    "selectFile": "Select a File"
+    "importStarted": "Import gestart voor \"{{name}}\". Het verschijnt binnenkort in uw documentenlijst."
   },
   "errors": {
     "googleDriveTokenExpired": "Geen toegang tot Google Drive. Uw autorisatietoken is mogelijk verlopen of ingetrokken. Koppel uw account opnieuw.",
@@ -1293,151 +1248,7 @@
   },
   "esign": {
     "viewer": {
-      "resizeField": "Veldgrootte wijzigen",
-      "loadFailed": "Could not load the PDF document",
-      "pageJump": "Page number",
-      "go": "Go",
-      "jumpToLastPage": "Jump to last page"
-    },
-    "title": "E-Signatures",
-    "tabs": {
-      "sentByMe": "Sent by Me",
-      "awaitingMySignature": "Awaiting My Signature"
-    },
-    "status": {
-      "draft": "Draft",
-      "sent": "Sent",
-      "in_progress": "In Progress",
-      "completed": "Completed",
-      "declined": "Declined",
-      "cancelled": "Cancelled",
-      "expired": "Expired"
-    },
-    "signerStatus": {
-      "pending": "Pending",
-      "sent": "Sent",
-      "viewed": "Viewed",
-      "otp_verified": "OTP Verified",
-      "signed": "Signed",
-      "declined": "Declined"
-    },
-    "fieldType": {
-      "signature": "Signature",
-      "initials": "Initials",
-      "date_signed": "Date Signed",
-      "full_name": "Full Name",
-      "text": "Text"
-    },
-    "request": {
-      "createNew": "Create New Request",
-      "noRequests": "No signature requests found",
-      "document": "Document",
-      "signers": "signer(s)",
-      "signed": "signed",
-      "yourStatus": "Your Status",
-      "created": "Created",
-      "confirmCancel": "Are you sure you want to cancel this signature request?"
-    },
-    "action": {
-      "viewSign": "View & Sign",
-      "viewDocument": "View Document",
-      "sendReminder": "Send Reminder",
-      "cancel": "Cancel",
-      "decline": "Decline",
-      "submit": "Submit Signature",
-      "confirmDecline": "Confirm Decline",
-      "requestSignature": "Request Signature"
-    },
-    "create": {
-      "title": "Create Signature Request",
-      "placeFields": "Place Signature Fields",
-      "requestTitle": "Request Title",
-      "titlePlaceholder": "e.g., Employment Contract",
-      "titleRequired": "Title is required",
-      "message": "Message to Signers",
-      "messagePlaceholder": "Add a message for the signers...",
-      "signers": "Signers",
-      "signersRequired": "At least one signer is required",
-      "selectAllSigners": "Please select a user for each signer",
-      "addSigner": "Add Signer",
-      "noSigners": "No signers added yet",
-      "selectUser": "Select user...",
-      "signingOrder": "Signing Order",
-      "parallel": "Parallel",
-      "parallelDesc": "All signers receive email at once",
-      "sequential": "Sequential",
-      "sequentialDesc": "Next signer notified after previous completes",
-      "expiresIn": "Expires In",
-      "selectSigner": "Select Signer",
-      "dragInstruction": "Drag fields onto the document to place them",
-      "pdfPagePlaceholder": "PDF Page {{page}}",
-      "fieldsPlaced": "{{count}} field(s) placed",
-      "fields": "field(s)",
-      "noFieldsPlaced": "Please place at least one field",
-      "saveAndSend": "Save & Send",
-      "requestCreated": "Signature request created",
-      "fieldsSaveFailed": "Failed to save fields",
-      "createFailed": "Failed to create request"
-    },
-    "otp": {
-      "verificationRequired": "Verification Required",
-      "request": "Request Verification Code",
-      "enterCode": "Enter 6-digit code",
-      "verify": "Verify",
-      "resend": "Resend Code",
-      "sent": "Verification code sent to your email",
-      "verified": "Verification successful",
-      "sendFailed": "Failed to send verification code",
-      "verifyFailed": "Invalid verification code"
-    },
-    "readyToSign": "You're verified and ready to sign",
-    "document": {
-      "preview": "Document Preview",
-      "pdfViewerPlaceholder": "PDF Viewer will be displayed here",
-      "downloadOriginal": "Download original PDF",
-      "downloadFailed": "Could not download the document"
-    },
-    "fields": {
-      "toSign": "Fields to Sign",
-      "clickToFill": "Click to fill",
-      "filled": "Filled",
-      "enterValue": "Enter value for this field"
-    },
-    "signature": {
-      "drawSignature": "Draw Your Signature",
-      "drawInitials": "Draw Your Initials",
-      "typeSignature": "Type Your Signature",
-      "typeInitials": "Type Your Initials",
-      "typeName": "Enter Your Name",
-      "typeText": "Enter Text",
-      "drawInstruction": "Use your mouse or touch screen to draw",
-      "clear": "Clear",
-      "enterYourName": "Enter your name",
-      "enterInitials": "Enter your initials",
-      "enterFullName": "Enter your full name",
-      "enterText": "Enter text",
-      "fontStyle": "Font Style",
-      "previewAppears": "Preview will appear here",
-      "arabicDetected": "Arabic detected - using Amiri font"
-    },
-    "decline": {
-      "title": "Decline to Sign",
-      "reasonPlaceholder": "Please provide a reason for declining (optional)"
-    },
-    "success": {
-      "signed": "Document signed successfully",
-      "declined": "Response recorded",
-      "cancelled": "Signature request cancelled",
-      "reminderSent": "Reminder sent successfully"
-    },
-    "error": {
-      "loadFailed": "Failed to load signing data",
-      "notFound": "Signature request not found",
-      "submitFailed": "Failed to submit signature",
-      "declineFailed": "Failed to record response",
-      "cancelFailed": "Failed to cancel request",
-      "reminderFailed": "Failed to send reminder",
-      "otpRequired": "Please verify your identity with OTP first"
+      "resizeField": "Veldgrootte wijzigen"
     }
   }
 }

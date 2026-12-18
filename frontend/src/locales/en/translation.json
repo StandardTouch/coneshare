@@ -457,8 +457,6 @@
     "noSharedDatarooms": "No shared datarooms",
     "noSharedDataroomsNotice": "Datarooms shared with you by teammates or partners will appear here.",
     "getStartedNotice": "Get started by creating your first dataroom.",
-    "noCreatePermissionNotice": "You do not have permission to create a dataroom.",
-    "listDescriptionNoCreate": "Datarooms you belong to are listed here.",
     "createdOn": "Created on {{date}}",
     "deleteConfirmTitle": "Delete \"{{name}}\"?",
     "deleteConfirmDescription": "This action cannot be undone. This will permanently delete the dataroom and all its contents.",
@@ -1083,7 +1081,7 @@
     "roles": {
       "nav": "Roles",
       "title": "Roles",
-      "subtitle": "Manage organization roles and permissions. Roles apply to users across every dataroom.",
+      "subtitle": "Custom roles are display labels only; permissions follow the Member role.",
       "addRole": "Add role",
       "name": "Name",
       "description": "Description",

@@ -1,14 +1,8 @@
 import pytest
-from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
 from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument, DataroomFolder
 from documents.models import Document, DocumentVersion
-from permissions_rbac.catalogue import PERM_FILE_VIEW, SCOPE_OWN
-from permissions_rbac.models import DataroomRole, DataroomRolePermission
-from permissions_rbac.services import invalidate_organization_rbac_cache
-
-User = get_user_model()
 
 
 def _ready_doc(name, creator, organization):
@@ -77,7 +71,7 @@ def test_content_search_returns_nested_file_and_its_folder(api_client, user, org
 
 
 @pytest.mark.django_db
-def test_content_search_own_scope_hides_other_peoples_files(organization, user, user2):
+def test_content_search_collaborator_and_non_collaborator_access(organization, user, user2):
     room = Dataroom.objects.create(name='Clinic Room', organization=organization, created_by=user)
     legal = DataroomFolder.objects.create(dataroom=room, name='Legal', created_by=user)
     DataroomDocument.objects.create(
@@ -86,28 +80,17 @@ def test_content_search_own_scope_hides_other_peoples_files(organization, user, 
         folder=legal,
         name='Owner Budget.pdf',
     )
-    DataroomDocument.objects.create(
-        dataroom=room,
-        document=_ready_doc('My Budget.pdf', user2, organization),
-        folder=legal,
-        name='My Budget.pdf',
-    )
-    role = DataroomRole.objects.create(
-        organization=organization,
-        slug='search-own-viewer',
-        name='Search Own Viewer',
-        is_system=False,
-    )
-    DataroomRolePermission.objects.create(role=role, permission=PERM_FILE_VIEW, scope=SCOPE_OWN)
-    invalidate_organization_rbac_cache(str(organization.id))
-    user2.organization_role = role
-    user2.save(update_fields=['organization_role'])
-    DataroomCollaborator.objects.create(dataroom=room, user=user2, dataroom_role=role, invited_by=user)
 
     client = APIClient()
     client.force_authenticate(user=user2)
-    response = client.get(f'/api/v1/datarooms/{room.id}/search/', {'q': 'budget'})
 
-    assert response.status_code == 200
-    names = {item['name'] for item in response.data['items']}
-    assert names == {'Legal', 'My Budget.pdf'}
+    # Non-collaborator cannot search the dataroom
+    forbidden_res = client.get(f'/api/v1/datarooms/{room.id}/search/', {'q': 'budget'})
+    assert forbidden_res.status_code == 404
+
+    # Collaborator can search the dataroom
+    DataroomCollaborator.objects.create(dataroom=room, user=user2, invited_by=user)
+    ok_res = client.get(f'/api/v1/datarooms/{room.id}/search/', {'q': 'budget'})
+    assert ok_res.status_code == 200
+    names = {item['name'] for item in ok_res.data['items']}
+    assert names == {'Legal', 'Owner Budget.pdf'}

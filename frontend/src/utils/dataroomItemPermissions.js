@@ -16,82 +16,18 @@ export function resolveItemCreatorId(item) {
   return null;
 }
 
-function perm(item, key) {
-  if (item?.permissions && typeof item.permissions[key] === 'boolean') {
-    return item.permissions[key];
-  }
-  return undefined;
-}
-
-function roomPerm(dataroom, key) {
-  if (dataroom?.current_user_permissions && typeof dataroom.current_user_permissions[key] === 'boolean') {
-    return dataroom.current_user_permissions[key];
-  }
-  return undefined;
-}
-
-function roomHasGranularUploadPerms(dataroom) {
-  const perms = dataroom?.current_user_permissions;
-  if (!perms || typeof perms !== 'object') {
-    return false;
-  }
-  return (
-    'can_upload_files' in perms
-    || 'can_upload_folder' in perms
-    || 'can_upload_add_from_content' in perms
-    || 'can_upload_from_drive' in perms
-    || 'can_create_folder' in perms
-  );
-}
-
-function legacyCollaboratorUploadAccess({ dataroom, user }) {
-  return (
-    isDataroomOwner(dataroom, user)
-    || user?.is_super_admin
-    || isDataroomCollaborator(dataroom, user)
-  );
-}
-
-function resolveDataroomPerm({ dataroom, user, folderItem, key }) {
-  if (!user || !dataroom) return false;
-  const fromFolder = folderItem ? perm(folderItem, key) : undefined;
-  if (typeof fromFolder === 'boolean') {
-    return fromFolder;
-  }
-  const fromRoom = roomPerm(dataroom, key);
-  if (typeof fromRoom === 'boolean') {
-    return fromRoom;
-  }
-
-  const granularMode = roomHasGranularUploadPerms(dataroom);
-  if (granularMode) {
-    return false;
-  }
-
-  const legacyUpload = folderItem ? perm(folderItem, 'can_upload') : roomPerm(dataroom, 'can_upload');
-  if (typeof legacyUpload === 'boolean') {
-    if (
-      key === 'can_upload_files'
-      || key === 'can_upload_folder'
-      || key === 'can_upload_add_from_content'
-    ) {
-      return legacyUpload;
-    }
-    if (key === 'can_create_folder') {
-      return legacyUpload;
-    }
-  }
-
-  return legacyCollaboratorUploadAccess({ dataroom, user });
-}
-
-export function canModifyDataroomItem({ item, user, dataroom }) {
+/**
+ * Whether the current user may modify this dataroom list item (rename, move, star, link settings, etc.).
+ * Prefer API-provided can_modify when present; otherwise derive from policy flags.
+ */
+export function canModifyDataroomItem({
+  item,
+  user,
+  dataroom,
+  collaboratorsOwnDeleteOnly = true,
+}) {
   if (!item || !user || !dataroom) {
     return false;
-  }
-  const fromPermissions = perm(item, 'can_modify') ?? perm(item, 'can_rename');
-  if (typeof fromPermissions === 'boolean') {
-    return fromPermissions;
   }
   if (typeof item.can_modify === 'boolean') {
     return item.can_modify;
@@ -99,54 +35,16 @@ export function canModifyDataroomItem({ item, user, dataroom }) {
   if (typeof item.can_delete === 'boolean') {
     return item.can_delete;
   }
-  if (isDataroomOwner(dataroom, user) || user?.is_super_admin) {
+  if (isDataroomOwner(dataroom, user) || user.role === 'admin') {
     return true;
   }
   if (!isDataroomCollaborator(dataroom, user)) {
     return false;
   }
+  if (!collaboratorsOwnDeleteOnly) {
+    return true;
+  }
   return resolveItemCreatorId(item) === user.id;
-}
-
-/** @deprecated Use canUploadFilesToDataroom or specific upload helpers. */
-export function canUploadToDataroom({ dataroom, user, folderItem }) {
-  return canUploadFilesToDataroom({ dataroom, user, folderItem });
-}
-
-export function canUploadFilesToDataroom({ dataroom, user, folderItem }) {
-  return resolveDataroomPerm({ dataroom, user, folderItem, key: 'can_upload_files' });
-}
-
-export function canUploadFolderToDataroom({ dataroom, user, folderItem }) {
-  return resolveDataroomPerm({ dataroom, user, folderItem, key: 'can_upload_folder' });
-}
-
-export function canAddContentToDataroom({ dataroom, user, folderItem }) {
-  return resolveDataroomPerm({ dataroom, user, folderItem, key: 'can_upload_add_from_content' });
-}
-
-export function canUploadFromDriveToDataroom({ dataroom, user, folderItem }) {
-  return resolveDataroomPerm({ dataroom, user, folderItem, key: 'can_upload_from_drive' });
-}
-
-export function canCreateFolderInDataroom({ dataroom, user, folderItem }) {
-  return resolveDataroomPerm({ dataroom, user, folderItem, key: 'can_create_folder' });
-}
-
-export function canShowDataroomUploadDropdown({ dataroom, user, folderItem }) {
-  return (
-    canUploadFilesToDataroom({ dataroom, user, folderItem })
-    || canUploadFolderToDataroom({ dataroom, user, folderItem })
-    || canUploadFromDriveToDataroom({ dataroom, user, folderItem })
-  );
-}
-
-export function canShowDataroomDocumentsToolbar({ dataroom, user, folderItem }) {
-  return (
-    canShowDataroomUploadDropdown({ dataroom, user, folderItem })
-    || canAddContentToDataroom({ dataroom, user, folderItem })
-    || canCreateFolderInDataroom({ dataroom, user, folderItem })
-  );
 }
 
 export function selectionIncludesNonModifiableItems({
@@ -155,6 +53,7 @@ export function selectionIncludesNonModifiableItems({
   selectedFolders,
   user,
   dataroom,
+  collaboratorsOwnDeleteOnly,
 }) {
   const selectedKeys = new Set([
     ...selectedDocuments.map((id) => `document:${id}`),
@@ -167,17 +66,24 @@ export function selectionIncludesNonModifiableItems({
       item,
       user,
       dataroom,
+      collaboratorsOwnDeleteOnly,
     });
   });
 }
 
-export function scopeIncludesNonModifiableItems({ allItems, user, dataroom }) {
+export function scopeIncludesNonModifiableItems({
+  allItems,
+  user,
+  dataroom,
+  collaboratorsOwnDeleteOnly,
+}) {
   return allItems.some(
     (item) =>
       !canModifyDataroomItem({
         item,
         user,
         dataroom,
+        collaboratorsOwnDeleteOnly,
       })
   );
 }

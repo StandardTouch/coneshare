@@ -80,8 +80,6 @@ describe('DataroomPage', () => {
     const mockDataroomRoot = {
         id: 'dr123',
         name: 'Test Dataroom',
-        created_by: { id: 'u1', email: 'test@example.com', name: 'Test' },
-        current_user_role: 'owner',
         items: [
             { id: 'folder1', type: 'folder', name: 'Sub Folder', updated_at: '2023-01-01T12:00:00Z', ancestors: [] },
             { id: 'ddoc1', type: 'document', document_id: 'doc1', name: 'Root Document', updated_at: '2023-01-01T12:00:00Z' },
@@ -710,22 +708,6 @@ describe('DataroomPage', () => {
             api.deleteShareLink.mockResolvedValue({});
         });
 
-        it('hides the share links tab when the room cannot be shared', async () => {
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'someone-else', email: 'owner@example.com', name: 'Owner' },
-                    current_user_role: 'collaborator',
-                    can_share: false,
-                    current_user_permissions: { can_share_dataroom: false },
-                },
-            });
-            renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-            expect(screen.queryByRole('tab', { name: /links|share links/i })).not.toBeInTheDocument();
-            expect(api.getShareLinksForDataroom).not.toHaveBeenCalled();
-        });
-
         it('fetches and displays links and view sessions when tab is clicked', async () => {
             const user = userEvent.setup();
             renderComponent();
@@ -896,84 +878,6 @@ describe('DataroomPage', () => {
 
             expect(await screen.findByText('test10@example.com')).toBeInTheDocument();
             expect(screen.queryByText('test0@example.com')).not.toBeInTheDocument();
-        });
-    });
-
-    describe('Granular upload permissions', () => {
-        it('shows upload files only when collaborator has upload_files but not folder or add content', async () => {
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'owner' },
-                    collaborators: [{ user: { id: 'u1' } }],
-                    current_user_permissions: {
-                        can_upload: true,
-                        can_upload_files: true,
-                        can_upload_folder: false,
-                        can_upload_add_from_content: false,
-                        can_create_folder: false,
-                    },
-                },
-            });
-            const { container } = renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-
-            expect(screen.getByRole('button', { name: /upload/i })).toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /add content/i })).not.toBeInTheDocument();
-            expect(container.querySelector('input[type="file"][multiple]')).toBeInTheDocument();
-            expect(container.querySelector('input[webkitdirectory]')).not.toBeInTheDocument();
-        });
-
-        it('shows Google Drive in the upload menu only when upload from drive is granted', async () => {
-            api.getCloudProviders.mockResolvedValue({
-                data: [{ name: 'google_drive', display_name: 'Google Drive', is_connected: true }],
-            });
-            api.getCloudConnections.mockResolvedValue({ data: [] });
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'owner' },
-                    collaborators: [{ user: { id: 'u1' } }],
-                    current_user_permissions: {
-                        can_upload_files: true,
-                        can_upload_folder: false,
-                        can_upload_add_from_content: false,
-                        can_upload_from_drive: true,
-                        can_create_folder: false,
-                    },
-                },
-            });
-            const user = userEvent.setup();
-            renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-            await user.click(screen.getByRole('button', { name: /upload/i }));
-            expect(await screen.findByText('Google Drive')).toBeInTheDocument();
-        });
-
-        it('hides Google Drive when upload from drive is not granted', async () => {
-            api.getCloudProviders.mockResolvedValue({
-                data: [{ name: 'google_drive', display_name: 'Google Drive', is_connected: true }],
-            });
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'owner' },
-                    collaborators: [{ user: { id: 'u1' } }],
-                    current_user_permissions: {
-                        can_upload_files: true,
-                        can_upload_folder: true,
-                        can_upload_add_from_content: true,
-                        can_upload_from_drive: false,
-                        can_create_folder: false,
-                    },
-                },
-            });
-            const user = userEvent.setup();
-            renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-            await user.click(screen.getByRole('button', { name: /upload/i }));
-            expect(await screen.findByText('Files')).toBeInTheDocument();
-            expect(screen.queryByText('Google Drive')).not.toBeInTheDocument();
         });
     });
 
