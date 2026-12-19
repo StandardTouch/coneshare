@@ -5,6 +5,14 @@ import react from "@vitejs/plugin-react";
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: {
+    // Pre-bundle the pdf.js worker at dev-server startup. The e-sign PDF viewer
+    // loads it lazily ("../pdf-worker-polyfill.js?worker&url"), and discovering it
+    // mid-session makes Vite re-optimize and force a full page reload, which can
+    // leave the next page (e.g. /signatures after sending a request) blank until
+    // the user reloads again.
+    include: ['pdfjs-dist', 'pdfjs-dist/build/pdf.worker.mjs'],
+  },
   build: {
     rollupOptions: {
       output: {
