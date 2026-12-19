@@ -12,6 +12,8 @@ vi.mock('../../../services/api', () => ({
   addDataroomCollaborators: vi.fn(),
   removeDataroomCollaborator: vi.fn(),
   transferDataroomOwnership: vi.fn(),
+  getDataroomPermissionGroups: vi.fn().mockResolvedValue({ data: [] }),
+  updateDataroomCollaboratorGroup: vi.fn(),
 }));
 
 vi.mock('../../../contexts/UserProvider', () => ({

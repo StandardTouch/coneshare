@@ -5,6 +5,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { ManageCollaboratorsDialog } from './ManageCollaboratorsDialog';
 import { getAvatarInitial } from '../../utils/formatters';
+import { useUser } from '../../contexts/UserProvider';
+import { getDataroomPermissions, hasDataroomPermission } from '../../utils/dataroomPermissions';
 
 export function CollaboratorsAvatarGroup({
   dataroom,
@@ -12,9 +14,14 @@ export function CollaboratorsAvatarGroup({
   className = '',
 }) {
   const { t } = useTranslation();
+  const { user } = useUser();
   const [isManageOpen, setIsManageOpen] = useState(false);
 
   if (!dataroom) return null;
+  const permissions = getDataroomPermissions(dataroom, user);
+  if (!hasDataroomPermission(permissions, 'view_collaborators') && user?.role !== 'admin') {
+    return null;
+  }
 
   const owner = dataroom.owner;
   const collaborators = dataroom.collaborators || [];

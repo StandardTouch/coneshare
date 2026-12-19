@@ -8,7 +8,7 @@ from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, APIException
+from rest_framework.exceptions import PermissionDenied, APIException, NotFound
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
@@ -36,6 +36,7 @@ from .models import (
     DataroomCollaborator,
     DataroomDocument,
     DataroomFolder,
+    DataroomFolderAccess,
     DataroomItemOrder,
 )
 from .services import (
@@ -49,20 +50,29 @@ from .services import (
     sync_dataroom_document_rename,
     get_dataroom_storage_used_bytes,
 )
-from .collaborator_delete_permissions import (
-    assert_user_may_modify_dataroom_content,
-    assert_user_may_modify_dataroom_document,
-    assert_user_may_modify_dataroom_folder,
-    assert_user_may_remove_dataroom_content,
-    assert_user_may_reorder_dataroom_items,
-)
 from .dataroom_create_policy import assert_user_may_create_dataroom
 from .utils import (
     get_dataroom_storage_folder_name,
     build_ordered_dataroom_items,
+    is_dataroom_owner,
     is_dataroom_owner_or_admin,
     is_dataroom_collaborator_or_above,
 )
+from .access import (
+    assert_can_see_folder,
+    assert_dataroom_permission,
+    assert_item_permission,
+    can_act_on_item,
+    clear_folder_access_for_user,
+    filter_visible_documents,
+    filter_visible_folders,
+    has_dataroom_permission,
+    user_can_see_document,
+    user_can_see_folder,
+    visible_folder_ids_for_user,
+)
+from .models import DataroomPermissionGroup
+from .permission_groups import get_viewer_group
 from .serializers import (
     AddContentSerializer, DataroomDetailSerializer,
     DataroomDocumentSerializer, DataroomDocumentUpdateSerializer,
@@ -78,6 +88,21 @@ from .serializers import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_permission_group(organization, permission_group_id):
+    if permission_group_id:
+        group = DataroomPermissionGroup.objects.filter(
+            id=permission_group_id,
+            organization=organization,
+        ).first()
+        if not group:
+            raise PermissionDenied("Permission group was not found.")
+        return group
+    group = get_viewer_group(organization)
+    if not group:
+        raise PermissionDenied("Default Viewer permission group is not available.")
+    return group
 
 
 def _dataroom_folder_map(dataroom):
@@ -166,6 +191,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
         a folder is shown together with that folder.
         """
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'documents_tab')
         query = (request.query_params.get('q') or '').strip()[:200]
         if not query:
             return Response({'items': []})
@@ -186,8 +212,12 @@ class DataroomViewSet(viewsets.ModelViewSet):
         ).annotate(
             dataroom_view_count=Count('dataroomvisit', distinct=True)
         )
-        matched_folders = list(matched_folders.order_by('name', 'id')[:100])
-        matched_documents = list(matched_documents.order_by('created_at', 'id')[:100])
+        matched_folders = filter_visible_folders(
+            request.user, dataroom, list(matched_folders.order_by('name', 'id')[:100])
+        )
+        matched_documents = filter_visible_documents(
+            request.user, dataroom, list(matched_documents.order_by('created_at', 'id')[:100])
+        )
 
         matched_folder_ids = {folder.id for folder in matched_folders}
         parent_ids = {
@@ -231,12 +261,17 @@ class DataroomViewSet(viewsets.ModelViewSet):
         )
 
     def perform_destroy(self, instance):
-        if not is_dataroom_owner_or_admin(self.request.user, instance):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can delete this dataroom.")
+        if not is_dataroom_owner(self.request.user, instance):
+            raise PermissionDenied("Only the dataroom owner can delete this dataroom.")
         delete_dataroom(instance)
 
     def perform_update(self, serializer):
-        old_name = self.get_object().name
+        dataroom = self.get_object()
+        new_name = serializer.validated_data.get('name')
+        if new_name is not None and new_name != dataroom.name:
+            if not is_dataroom_owner(self.request.user, dataroom):
+                raise PermissionDenied("Only the dataroom owner can rename this dataroom.")
+        old_name = dataroom.name
         instance = serializer.save()
         sync_dataroom_rename(instance, old_name)
 
@@ -318,6 +353,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='add-content')
     def add_content(self, request, pk=None):
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'add_content')
         serializer = AddContentSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -330,6 +366,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
         destination_folder = None
         if dest_folder_id:
             destination_folder = get_object_or_404(DataroomFolder, id=dest_folder_id, dataroom=dataroom)
+            if not user_can_see_folder(request.user, destination_folder):
+                raise PermissionDenied("You do not have permission to add content to this folder.")
 
         try:
             with transaction.atomic():
@@ -412,12 +450,10 @@ class DataroomViewSet(viewsets.ModelViewSet):
         dataroom_doc_ids = data.get('dataroom_document_ids', [])
         dataroom_folder_ids = data.get('dataroom_folder_ids', [])
 
-        try:
-            assert_user_may_remove_dataroom_content(
-                request.user, dataroom, dataroom_doc_ids, dataroom_folder_ids
-            )
-        except PermissionDenied as exc:
-            return Response({"detail": str(exc.detail)}, status=status.HTTP_403_FORBIDDEN)
+        docs = DataroomDocument.objects.filter(id__in=dataroom_doc_ids, dataroom=dataroom).select_related('document')
+        folders = DataroomFolder.objects.filter(id__in=dataroom_folder_ids, dataroom=dataroom)
+        for item in list(docs) + list(folders):
+            assert_item_permission(request.user, dataroom, 'remove', item)
 
         remove_dataroom_content(dataroom, dataroom_doc_ids, dataroom_folder_ids)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -438,6 +474,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='reorder-items')
     def reorder_items(self, request, pk=None):
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'reorder')
         serializer = ReorderDataroomItemsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -447,11 +484,6 @@ class DataroomViewSet(viewsets.ModelViewSet):
         parent = None
         if parent_id:
             parent = get_object_or_404(DataroomFolder, id=parent_id, dataroom=dataroom)
-
-        try:
-            assert_user_may_reorder_dataroom_items(request.user, dataroom, ordered_items)
-        except PermissionDenied as exc:
-            return Response({"detail": str(exc.detail)}, status=status.HTTP_403_FORBIDDEN)
 
         existing_folders = DataroomFolder.objects.filter(dataroom=dataroom, parent=parent)
         existing_documents = DataroomDocument.objects.filter(dataroom=dataroom, folder=parent, document__deleted_at__isnull=True)
@@ -516,16 +548,20 @@ class DataroomViewSet(viewsets.ModelViewSet):
         folder_ids = data.get('dataroom_folder_ids', [])
         dest_folder_id = data.get('destination_folder_id')
 
+        docs_to_check = DataroomDocument.objects.filter(id__in=doc_ids, dataroom=dataroom).select_related('document')
+        folders_to_check = DataroomFolder.objects.filter(id__in=folder_ids, dataroom=dataroom)
+        for item in list(docs_to_check) + list(folders_to_check):
+            assert_item_permission(request.user, dataroom, 'move', item)
+
         try:
-            assert_user_may_modify_dataroom_content(
-                request.user, dataroom, doc_ids, folder_ids
-            )
             with transaction.atomic():
                 destination_folder = None
                 if dest_folder_id:
                     destination_folder = get_object_or_404(
                         DataroomFolder, id=dest_folder_id, dataroom=dataroom
                     )
+                    if not user_can_see_folder(request.user, destination_folder):
+                        raise PermissionDenied("You do not have permission to move items into this folder.")
 
                 # TODO: This loop executes a save() for each document being moved, which can cause performance issues
                 # (N+1 queries) when moving many documents. This should be converted to use bulk_update.
@@ -554,8 +590,6 @@ class DataroomViewSet(viewsets.ModelViewSet):
                     touch_dataroom_folder_ancestors(destination_folder)
 
             return Response({"detail": "Content moved successfully."}, status=status.HTTP_200_OK)
-        except PermissionDenied as exc:
-            return Response({"detail": str(exc.detail)}, status=status.HTTP_403_FORBIDDEN)
         except serializers.ValidationError as e:
             return Response({"detail": str(e.detail)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -568,6 +602,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
     def view_sessions(self, request, pk=None):
 
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'view_link_analytics')
         view_queryset = ViewSession.objects.filter(
             share_link__dataroom=dataroom
         ).order_by('-viewed_at').select_related('share_link').prefetch_related('dataroom_visits__page_views')
@@ -584,6 +619,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def stats(self, request, pk=None):
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'view_link_analytics')
         sessions = ViewSession.objects.filter(share_link__dataroom=dataroom)
 
         aggregates = sessions.aggregate(
@@ -634,6 +670,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='ensure-paths')
     def ensure_paths(self, request, pk=None):
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'upload')
         serializer = EnsureDataroomFolderPathsSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -646,6 +683,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
                 {"detail": "Parent folder does not belong to this dataroom."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if parent_folder and not user_can_see_folder(request.user, parent_folder):
+            raise PermissionDenied("You do not have permission to upload into this folder.")
 
         try:
             with transaction.atomic():
@@ -730,6 +769,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='uploads/request')
     def upload_request(self, request, pk=None):
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'upload')
         serializer = DataroomUploadRequestSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -763,6 +803,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
                 {"detail": "Destination folder does not belong to this dataroom."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if destination_folder and not user_can_see_folder(request.user, destination_folder):
+            raise PermissionDenied("You do not have permission to upload into this folder.")
 
         if relative_path:
             folder_path, file_name_from_path = os.path.split(relative_path)
@@ -805,9 +847,14 @@ class DataroomViewSet(viewsets.ModelViewSet):
             'unique_name': unique_name,
         }, status=status.HTTP_200_OK)
 
+    def retrieve(self, request, *args, **kwargs):
+        self.get_object()
+        return super().retrieve(request, *args, **kwargs)
+
     @action(detail=True, methods=['post'], url_path='uploads/finalize')
     def upload_finalize(self, request, pk=None):
         dataroom = self.get_object()
+        assert_dataroom_permission(request.user, dataroom, 'upload')
         serializer = DataroomUploadFinalizeSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -849,6 +896,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
                 {"detail": "Destination folder does not belong to this dataroom."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if destination_folder and not user_can_see_folder(request.user, destination_folder):
+            raise PermissionDenied("You do not have permission to upload into this folder.")
 
         if relative_path:
             folder_path, _ = os.path.split(relative_path)
@@ -946,7 +995,9 @@ class DataroomViewSet(viewsets.ModelViewSet):
         # presence (e.g., CollaboratorsAvatarGroup in header) and support self-leave workflows.
         # Mutating actions (POST, DELETE of others) are strictly guarded for owners and admins.
         if request.method == 'GET':
-            collaborators_qs = dataroom.collaborators.select_related('user', 'invited_by').order_by('created_at')
+            if not is_dataroom_owner_or_admin(request.user, dataroom):
+                assert_dataroom_permission(request.user, dataroom, 'view_collaborators')
+            collaborators_qs = dataroom.collaborators.select_related('user', 'invited_by', 'permission_group').order_by('created_at')
             serializer = DataroomCollaboratorSerializer(collaborators_qs, many=True, context=self.get_serializer_context())
             owner_serializer = DataroomCollaboratorUserSerializer(dataroom.created_by, context=self.get_serializer_context()) if dataroom.created_by else None
             return Response({
@@ -970,6 +1021,10 @@ class DataroomViewSet(viewsets.ModelViewSet):
 
         user_ids = serializer.validated_data.get('user_ids', [])
         email = serializer.validated_data.get('email', '').strip()
+        permission_group = _resolve_permission_group(
+            request.user.organization,
+            serializer.validated_data.get('permission_group_id'),
+        )
 
         users_to_add = []
         if email:
@@ -1019,13 +1074,17 @@ class DataroomViewSet(viewsets.ModelViewSet):
                 collab, created = DataroomCollaborator.objects.get_or_create(
                     dataroom=dataroom,
                     user=target_user,
-                    defaults={'invited_by': request.user, 'role': DataroomCollaborator.ROLE_COLLABORATOR}
+                    defaults={
+                        'invited_by': request.user,
+                        'role': DataroomCollaborator.ROLE_COLLABORATOR,
+                        'permission_group': permission_group,
+                    }
                 )
                 if created:
                     created_collaborators.append(collab)
 
         response_serializer = DataroomCollaboratorSerializer(
-            dataroom.collaborators.select_related('user', 'invited_by').order_by('created_at'),
+            dataroom.collaborators.select_related('user', 'invited_by', 'permission_group').order_by('created_at'),
             many=True,
             context=self.get_serializer_context()
         )
@@ -1050,13 +1109,39 @@ class DataroomViewSet(viewsets.ModelViewSet):
                              description='UUID of the collaborator user leaving the dataroom.'),
         ],
     )
-    @action(detail=True, methods=['delete', 'post'], url_path=r'collaborators/(?P<user_id>[^/.]+)')
+    @action(detail=True, methods=['delete', 'post', 'patch'], url_path=r'collaborators/(?P<user_id>[^/.]+)')
     def remove_collaborator(self, request, pk=None, user_id=None):
         dataroom = self.get_object()
 
+        if request.method.lower() == 'patch':
+            if not is_dataroom_owner_or_admin(request.user, dataroom):
+                raise PermissionDenied("Only the dataroom owner or an admin can change a collaborator permission group.")
+            collaborator = DataroomCollaborator.objects.filter(dataroom=dataroom, user_id=user_id).first()
+            if not collaborator:
+                return Response({"detail": "Collaborator not found in this dataroom."}, status=status.HTTP_404_NOT_FOUND)
+            permission_group_id = request.data.get('permission_group_id')
+            if not permission_group_id:
+                return Response(
+                    {"detail": "permission_group_id is required."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            permission_group = _resolve_permission_group(
+                request.user.organization,
+                permission_group_id,
+            )
+            collaborator.permission_group = permission_group
+            collaborator.save(update_fields=['permission_group', 'updated_at'])
+            return Response(
+                DataroomCollaboratorSerializer(collaborator, context=self.get_serializer_context()).data,
+                status=status.HTTP_200_OK,
+            )
+
         # Permission check: Owner, Admin, or the user themselves leaving
         is_self_removal = str(request.user.id) == str(user_id)
-        if not (is_self_removal or is_dataroom_owner_or_admin(request.user, dataroom)):
+        if is_self_removal:
+            if not is_dataroom_owner(request.user, dataroom):
+                assert_dataroom_permission(request.user, dataroom, 'leave_dataroom')
+        elif not is_dataroom_owner_or_admin(request.user, dataroom):
             raise PermissionDenied("You do not have permission to remove this collaborator.")
 
         collaborator = DataroomCollaborator.objects.filter(
@@ -1071,14 +1156,15 @@ class DataroomViewSet(viewsets.ModelViewSet):
             )
 
         collaborator.delete()
+        clear_folder_access_for_user(dataroom, user_id)
         return Response({"detail": "Collaborator removed successfully."}, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['post'], url_path='transfer-ownership')
     def transfer_ownership(self, request, pk=None):
         dataroom = self.get_object()
 
-        if not is_dataroom_owner_or_admin(request.user, dataroom):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can transfer ownership.")
+        if not is_dataroom_owner(request.user, dataroom):
+            raise PermissionDenied("Only the dataroom owner can transfer ownership.")
 
         if dataroom.storage_version < 2:
             return Response(
@@ -1114,6 +1200,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
 
             # Remove new owner from collaborators list if they were a collaborator
             DataroomCollaborator.objects.filter(dataroom=locked_dataroom, user=new_owner).delete()
+            clear_folder_access_for_user(locked_dataroom, new_owner.id)
 
             # Make the previous owner a collaborator if they exist
             if prev_owner and prev_owner != new_owner:
@@ -1135,8 +1222,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='upgrade-storage')
     def upgrade_storage(self, request, pk=None):
         dataroom = self.get_object()
-        if not is_dataroom_owner_or_admin(request.user, dataroom):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can upgrade this dataroom.")
+        if not has_dataroom_permission(request.user, dataroom, 'storage'):
+            raise PermissionDenied("You do not have permission to upgrade this dataroom.")
 
         if dataroom.storage_version >= 2:
             return Response(
@@ -1193,8 +1280,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
             return Response(serializer.data, status=status.HTTP_200_OK)
 
         # POST: upload banner image
-        if not is_dataroom_owner_or_admin(request.user, dataroom):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can add banner images.")
+        if not has_dataroom_permission(request.user, dataroom, 'branding'):
+            raise PermissionDenied("You do not have permission to add banner images.")
 
         serializer = DataroomBannerImageSerializer(data=request.data, context=self.get_serializer_context())
         serializer.is_valid(raise_exception=True)
@@ -1222,8 +1309,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='banner-images/reorder')
     def reorder_banner_images(self, request, pk=None):
         dataroom = self.get_object()
-        if not is_dataroom_owner_or_admin(request.user, dataroom):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can reorder banner images.")
+        if not has_dataroom_permission(request.user, dataroom, 'branding'):
+            raise PermissionDenied("You do not have permission to reorder banner images.")
 
         items_data = request.data
         if isinstance(items_data, dict) and 'items' in items_data:
@@ -1277,8 +1364,8 @@ class DataroomViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['patch', 'delete'], url_path=r'banner-images/(?P<banner_id>(?!reorder/|reorder$)[^/.]+)')
     def banner_image_detail(self, request, pk=None, banner_id=None):
         dataroom = self.get_object()
-        if not is_dataroom_owner_or_admin(request.user, dataroom):
-            raise PermissionDenied("Only the dataroom owner or an organization admin can modify banner images.")
+        if not has_dataroom_permission(request.user, dataroom, 'branding'):
+            raise PermissionDenied("You do not have permission to modify banner images.")
 
         banner_image = dataroom.banner_images.filter(id=banner_id).first()
         if not banner_image:
@@ -1322,12 +1409,30 @@ class DataroomDocumentViewSet(mixins.RetrieveModelMixin,
             dataroom_view_count=Count('dataroomvisit', distinct=True)
         )
 
+    def get_object(self):
+        instance = super().get_object()
+        if not is_dataroom_owner_or_admin(self.request.user, instance.dataroom):
+            if not user_can_see_document(self.request.user, instance):
+                raise NotFound()
+        return instance
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if not is_dataroom_owner_or_admin(request.user, instance.dataroom):
+            assert_dataroom_permission(request.user, instance.dataroom, 'documents_tab')
+            if not user_can_see_document(request.user, instance):
+                raise NotFound()
+        return super().retrieve(request, *args, **kwargs)
+
     def perform_update(self, serializer):
         instance = self.get_object()
-        assert_user_may_modify_dataroom_document(self.request.user, instance)
         new_name = serializer.validated_data.get('name')
         old_name = instance.name
         old_folder = instance.folder
+        if new_name and new_name != old_name:
+            assert_item_permission(self.request.user, instance.dataroom, 'rename', instance)
+        if 'is_starred' in serializer.validated_data:
+            assert_dataroom_permission(self.request.user, instance.dataroom, 'star')
 
         if new_name and new_name != old_name:
             if DataroomDocument.objects.filter(
@@ -1364,8 +1469,30 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(dataroom_id=dataroom_id)
         return queryset
 
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        folders_by_dataroom = {}
+        for folder in queryset:
+            folders_by_dataroom.setdefault(folder.dataroom_id, []).append(folder)
+        visible = []
+        for folders in folders_by_dataroom.values():
+            visible.extend(filter_visible_folders(request.user, folders[0].dataroom, folders))
+        serializer = self.get_serializer(visible, many=True)
+        return Response(serializer.data)
+
+    def get_object(self):
+        instance = super().get_object()
+        if self.action != 'access' and not is_dataroom_owner_or_admin(self.request.user, instance.dataroom):
+            if not user_can_see_folder(self.request.user, instance):
+                raise NotFound()
+        return instance
+
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
+        if not is_dataroom_owner_or_admin(self.request.user, instance.dataroom):
+            assert_dataroom_permission(self.request.user, instance.dataroom, 'documents_tab')
+            if not user_can_see_folder(self.request.user, instance):
+                raise NotFound()
         # Custom logic to include sub-folders and documents
         sub_folders = instance.children.all().select_related('created_by', 'dataroom', 'dataroom__created_by').order_by('created_at', 'id')
         documents = DataroomDocument.objects.filter(
@@ -1373,6 +1500,8 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
         ).select_related('document', 'document__created_by').annotate(
             dataroom_view_count=Count('dataroomvisit', distinct=True)
         ).order_by('created_at', 'id')
+        sub_folders = filter_visible_folders(self.request.user, instance.dataroom, list(sub_folders))
+        documents = filter_visible_documents(self.request.user, instance.dataroom, list(documents))
 
         data = self.get_serializer(instance).data
         sub_folder_data = DataroomFolderSerializer(sub_folders, many=True).data
@@ -1391,9 +1520,12 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
         dataroom = serializer.validated_data['dataroom']
         if not is_dataroom_collaborator_or_above(self.request.user, dataroom):
             raise PermissionDenied("You do not have permission to add folders to this dataroom.")
+        assert_dataroom_permission(self.request.user, dataroom, 'create_folder')
 
         name = serializer.validated_data['name']
         parent = serializer.validated_data.get('parent')
+        if parent and not user_can_see_folder(self.request.user, parent):
+            raise PermissionDenied("You do not have permission to add folders here.")
 
         if DataroomFolder.objects.filter(dataroom=dataroom, parent=parent, name=name).exists():
             raise serializers.ValidationError({'name': _('A folder with this name already exists in this location.')})
@@ -1431,10 +1563,15 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         instance = self.get_object()
-        assert_user_may_modify_dataroom_folder(self.request.user, instance)
         new_name = serializer.validated_data.get('name')
         old_name = instance.name
         old_parent = instance.parent
+        if new_name and new_name != old_name:
+            assert_item_permission(self.request.user, instance.dataroom, 'rename', instance)
+        if 'is_starred' in serializer.validated_data:
+            assert_dataroom_permission(self.request.user, instance.dataroom, 'star')
+        if 'parent' in serializer.validated_data and serializer.validated_data.get('parent') != old_parent:
+            assert_item_permission(self.request.user, instance.dataroom, 'move', instance)
 
         if new_name and new_name != old_name:
             if DataroomFolder.objects.filter(
@@ -1454,10 +1591,87 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
             sync_dataroom_folder_rename(instance, old_name, new_name)
 
     def perform_destroy(self, instance):
-        assert_user_may_remove_dataroom_content(
-            self.request.user,
-            instance.dataroom,
-            dataroom_doc_ids=[],
-            dataroom_folder_ids=[instance.id],
-        )
+        assert_item_permission(self.request.user, instance.dataroom, 'remove', instance)
         remove_dataroom_content(instance.dataroom, dataroom_doc_ids=[], dataroom_folder_ids=[instance.id])
+
+    def _folder_access_payload(self, folder):
+        collaborators = []
+        if folder.access_restricted:
+            entries = (
+                DataroomFolderAccess.objects.filter(folder=folder)
+                .select_related('user')
+                .order_by('user__email')
+            )
+            collaborators = [
+                {
+                    'id': str(entry.user_id),
+                    'name': entry.user.name,
+                    'email': entry.user.email,
+                }
+                for entry in entries
+            ]
+        return {
+            'mode': 'selected' if folder.access_restricted else 'all',
+            'collaborators': collaborators,
+        }
+
+    @action(detail=True, methods=['get', 'put'], url_path='access')
+    def access(self, request, pk=None):
+        folder = self.get_object()
+        if not is_dataroom_owner_or_admin(request.user, folder.dataroom):
+            raise PermissionDenied("Only the dataroom owner or an admin can manage folder access.")
+
+        if request.method.lower() == 'get':
+            return Response(self._folder_access_payload(folder))
+
+        mode = request.data.get('mode')
+        if mode not in ('all', 'selected'):
+            return Response(
+                {"detail": "mode must be 'all' or 'selected'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if mode == 'all':
+            folder.access_restricted = False
+            folder.save(update_fields=['access_restricted', 'updated_at'])
+            DataroomFolderAccess.objects.filter(folder=folder).delete()
+            return Response(self._folder_access_payload(folder))
+
+        user_ids = request.data.get('user_ids') or []
+        collaborator_ids = set(
+            str(user_id)
+            for user_id in DataroomCollaborator.objects.filter(
+                dataroom=folder.dataroom
+            ).values_list('user_id', flat=True)
+        )
+        invalid_ids = [str(user_id) for user_id in user_ids if str(user_id) not in collaborator_ids]
+        if invalid_ids:
+            return Response(
+                {"detail": "Folder access can only include collaborators of this dataroom."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if folder.parent_id:
+            blocked_ids = []
+            users = {
+                str(user.id): user
+                for user in User.objects.filter(id__in=user_ids)
+            }
+            for user_id in user_ids:
+                collaborator = users.get(str(user_id))
+                if collaborator and not user_can_see_folder(collaborator, folder.parent):
+                    blocked_ids.append(str(user_id))
+            if blocked_ids:
+                return Response(
+                    {"detail": "A subfolder cannot be opened to someone who cannot see the parent folder."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        folder.access_restricted = True
+        folder.save(update_fields=['access_restricted', 'updated_at'])
+        DataroomFolderAccess.objects.filter(folder=folder).delete()
+        DataroomFolderAccess.objects.bulk_create([
+            DataroomFolderAccess(folder=folder, user_id=user_id)
+            for user_id in user_ids
+        ])
+        return Response(self._folder_access_payload(folder))

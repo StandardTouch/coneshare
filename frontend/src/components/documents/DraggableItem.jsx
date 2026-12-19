@@ -29,6 +29,7 @@ export function DraggableItem({
   onToggleStar,
   onDownload,
   onCopy,
+  onFolderAccess,
   isReadOnly = false,
   showActions = true,
   onItemClick,
@@ -169,7 +170,7 @@ export function DraggableItem({
             </p>
           ) : null}
         </div>
-        {showActions && !isReadOnly && showModifyAction && (
+        {showActions && !isReadOnly && onToggleStar && showModifyAction && (
           <button
             data-star-button
             onClick={(e) => {
@@ -243,7 +244,7 @@ export function DraggableItem({
         {type === "document" ? viewCount : "—"}
       </div>
       <div className="ml-auto w-16">
-        {showActions && !isReadOnly && (
+        {showActions && !isReadOnly && (onRename || onDelete || onShare || onRequestFiles || onDownload || onCopy || onFolderAccess) && (
           <div
             className="ml-auto flex justify-end"
             onClick={(e) => e.stopPropagation()}
@@ -258,6 +259,7 @@ export function DraggableItem({
               onRequestFiles={onRequestFiles}
               onDownload={onDownload}
               onCopy={onCopy}
+              onFolderAccess={onFolderAccess}
               deleteLabel={deleteLabel}
               showDelete={showDeleteAction}
               showRename={showModifyAction}

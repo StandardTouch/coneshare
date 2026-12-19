@@ -1,8 +1,9 @@
 """
 Dataroom creation policy (configurable via admin settings).
 
-When DATAROOM_CREATE_ADMIN_ONLY is enabled (default), only organization admins
-may create new datarooms. Members may still participate in rooms they are added to.
+When DATAROOM_CREATE_ADMIN_ONLY is enabled (the default), only organization
+admins may create new datarooms. When it is disabled, members and other
+non-admin roles may create datarooms as well.
 """
 from rest_framework.exceptions import PermissionDenied
 

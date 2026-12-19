@@ -9,6 +9,7 @@ import '../../i18n';
 vi.mock('../../services/api');
 
 let mockCurrentUser = { id: 'u1', email: 'test@example.com', role: 'admin' };
+let mockDataroomCreateAdminOnly = true;
 
 vi.mock('../../contexts/UserProvider', () => ({
     useUser: () => ({
@@ -19,8 +20,7 @@ vi.mock('../../contexts/UserProvider', () => ({
 
 vi.mock('../../contexts/BrandingProvider', () => ({
     useBranding: () => ({
-        dataroomCreateAdminOnly: true,
-        collaboratorsOwnDeleteOnly: true,
+        dataroomCreateAdminOnly: mockDataroomCreateAdminOnly,
     }),
 }));
 
@@ -35,13 +35,14 @@ vi.mock('react-router-dom', async () => {
 
 describe('DataroomsPage', () => {
     const mockDatarooms = [
-        { id: 'dr1', name: 'Dataroom One', created_at: '2023-01-01T12:00:00Z' },
-        { id: 'dr2', name: 'Dataroom Two', created_at: '2023-01-02T12:00:00Z' },
+        { id: 'dr1', name: 'Dataroom One', created_by: 'u1', current_user_role: 'owner', created_at: '2023-01-01T12:00:00Z' },
+        { id: 'dr2', name: 'Dataroom Two', created_by: 'u1', current_user_role: 'owner', created_at: '2023-01-02T12:00:00Z' },
     ];
 
     beforeEach(() => {
         vi.resetAllMocks();
         mockCurrentUser = { id: 'u1', email: 'test@example.com', role: 'admin' };
+        mockDataroomCreateAdminOnly = true;
         api.getDatarooms.mockResolvedValue({ data: mockDatarooms });
         api.createDataroom.mockResolvedValue({ data: {} });
         api.updateDataroom.mockResolvedValue({ data: {} });
@@ -143,8 +144,17 @@ describe('DataroomsPage', () => {
     });
 
     describe('Dataroom Actions', () => {
+        it('shows create dataroom entry for non-admin members when admin-only policy is off', async () => {
+            mockCurrentUser = { id: 'u2', email: 'member@example.com', role: 'member' };
+            mockDataroomCreateAdminOnly = false;
+            renderComponent();
+            await screen.findByText('Dataroom One');
+            expect(screen.getByRole('button', { name: /Add Dataroom/i })).toBeInTheDocument();
+        });
+
         it('hides create dataroom entry for non-admin members when admin-only policy is on', async () => {
             mockCurrentUser = { id: 'u2', email: 'member@example.com', role: 'member' };
+            mockDataroomCreateAdminOnly = true;
             renderComponent();
             await screen.findByText('Dataroom One');
             expect(screen.queryByRole('button', { name: /Add Dataroom/i })).not.toBeInTheDocument();
@@ -263,6 +273,7 @@ describe('DataroomsPage', () => {
                 name: 'Team Project Room',
                 created_by: 'other_user',
                 current_user_role: 'collaborator',
+                current_user_permissions: { leave_dataroom: true },
                 created_at: '2023-01-01T12:00:00Z',
             };
             api.getDatarooms.mockResolvedValue({ data: [sharedDataroom] });
@@ -275,6 +286,9 @@ describe('DataroomsPage', () => {
             const actionsButton = await within(cardContainer).findByRole('button', { name: 'Actions' });
             await user.click(actionsButton);
 
+            expect(screen.queryByText('Rename')).not.toBeInTheDocument();
+            expect(screen.queryByText('Share')).not.toBeInTheDocument();
+            expect(screen.queryByText('Delete')).not.toBeInTheDocument();
             const leaveMenuItem = await screen.findByText(/Leave Dataroom/i);
             expect(leaveMenuItem).toBeInTheDocument();
             await user.click(leaveMenuItem);
@@ -285,6 +299,31 @@ describe('DataroomsPage', () => {
             await waitFor(() => {
                 expect(api.removeDataroomCollaborator).toHaveBeenCalledWith('dr_shared', 'u1');
             });
+        });
+
+        it('hides leave dataroom when the collaborator group turns that permission off', async () => {
+            mockCurrentUser = { id: 'u1', email: 'test@example.com', role: 'member' };
+            const sharedDataroom = {
+                id: 'dr_shared',
+                name: 'Viewer Room',
+                created_by: 'other_user',
+                current_user_role: 'collaborator',
+                current_user_permissions: { leave_dataroom: false },
+                created_at: '2023-01-01T12:00:00Z',
+            };
+            api.getDatarooms.mockResolvedValue({ data: [sharedDataroom] });
+
+            const user = userEvent.setup();
+            renderComponent();
+
+            const dataroomCard = await screen.findByText('Viewer Room');
+            const cardContainer = dataroomCard.closest('div.group');
+            const actionsButton = within(cardContainer).queryByRole('button', { name: 'Actions' });
+            if (actionsButton) {
+                await user.click(actionsButton);
+            }
+
+            expect(screen.queryByText(/Leave Dataroom/i)).not.toBeInTheDocument();
         });
 
         it('renders custom logo when logo_mode is dataroom with valid brand_logo_override', async () => {

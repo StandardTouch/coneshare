@@ -24,7 +24,7 @@ def test_collaborator_creates_folder():
 
 
 @pytest.mark.django_db
-@scenario('../features/dataroom_collaboration.feature', 'Collaborator creates a share link for the co-managed dataroom')
+@scenario('../features/dataroom_collaboration.feature', 'Collaborator cannot create a share link for the co-managed dataroom')
 def test_collaborator_creates_share_link():
     pass
 
@@ -199,14 +199,24 @@ def collab_creates_share_link(user_context, email, link_name, dataroom_name):
         {'dataroom': str(room.id), 'name': link_name},
         format='json'
     )
-    assert response.status_code == status.HTTP_201_CREATED
-    user_context['collab_link_id'] = response.data['id']
+    user_context['collab_share_response'] = response
+
+
+@then('the share link create request should be rejected')
+def verify_share_link_create_rejected(user_context):
+    assert user_context['collab_share_response'].status_code == status.HTTP_400_BAD_REQUEST
 
 
 @then(parsers.parse('the share link "{link_name}" should exist'))
 def verify_share_link_exists(user_context, link_name):
     room = user_context['dataroom']
     assert ShareLink.objects.filter(dataroom=room, name=link_name).exists()
+
+
+@then(parsers.parse('the share link "{link_name}" should not exist'))
+def verify_share_link_does_not_exist(user_context, link_name):
+    room = user_context['dataroom']
+    assert not ShareLink.objects.filter(dataroom=room, name=link_name).exists()
 
 
 @then(parsers.parse('both the owner and "{email}" should see "{link_name}" in the dataroom share links'))

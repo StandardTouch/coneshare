@@ -735,5 +735,87 @@ class TestAdminUserExport:
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
 
+@pytest.mark.django_db
+class TestAdminUserDataroomAccessReport:
+    def test_admin_sees_owned_and_collaborator_rooms_with_uploads(
+        self, admin_api_client, admin_user, user, user2, organization
+    ):
+        from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument, DataroomFolder, DataroomFolderAccess
+        from datarooms.permission_groups import ensure_default_permission_groups
+        from documents.models import Document
+
+        owned = Dataroom.objects.create(name='Owned Room', organization=organization, created_by=user)
+        shared = Dataroom.objects.create(name='Shared Room', organization=organization, created_by=user2)
+        groups = ensure_default_permission_groups(organization)
+        membership = DataroomCollaborator.objects.create(dataroom=shared, user=user, invited_by=user2)
+        membership.permission_group = groups['editor']
+        membership.save(update_fields=['permission_group', 'updated_at'])
+
+        uploaded = Document.objects.create(
+            name='upload.pdf',
+            organization=organization,
+            created_by=user,
+            status='ready',
+            file_size=2048,
+            type='pdf',
+            content_type='application/pdf',
+        )
+        DataroomDocument.objects.create(dataroom=shared, document=uploaded, name='upload.pdf')
+        restricted = DataroomFolder.objects.create(
+            dataroom=shared, name='Finance', created_by=user2, access_restricted=True
+        )
+        DataroomDocument.objects.create(
+            dataroom=shared, document=uploaded, folder=restricted, name='upload-copy.pdf'
+        )
+        DataroomFolderAccess.objects.create(folder=restricted, user=user)
+
+        response = admin_api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/')
+        assert response.status_code == status.HTTP_200_OK
+        payload = response.json()
+        rows = {row['name']: row for row in payload['results']}
+
+        assert payload['owned_count'] == 1
+        assert payload['joined_count'] == 1
+        assert rows['Owned Room']['access_role'] == 'owner'
+        assert rows['Owned Room']['permission_group']['name'] == 'Owner'
+        assert rows['Owned Room']['permissions']['upload'] is True
+        assert rows['Owned Room']['folder_access']['mode'] == 'all'
+
+        shared_row = rows['Shared Room']
+        assert shared_row['access_role'] == 'collaborator'
+        assert shared_row['permission_group']['name'] == 'Editor'
+        assert shared_row['permissions']['upload'] is True
+        assert shared_row['permissions']['rename'] == 'own'
+        assert shared_row['uploaded_file_count'] == 1
+        assert shared_row['uploaded_bytes'] == 2048
+        assert shared_row['folder_access']['mode'] == 'restricted'
+        assert shared_row['folder_access']['allowed_restricted_folder_count'] == 1
+        assert shared_row['folder_access']['restricted_folder_count'] == 1
+
+    def test_member_cannot_read_dataroom_access_report(self, api_client, user):
+        response = api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/')
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_user_detail_includes_login_and_personal_file_count(self, admin_api_client, user, organization):
+        from core.models import LoginActivity
+        from documents.models import Document
+
+        LoginActivity.objects.create(user=user, ip_address='127.0.0.1', user_agent='pytest')
+        Document.objects.create(
+            name='personal.pdf',
+            organization=organization,
+            created_by=user,
+            status='ready',
+            file_size=100,
+            type='pdf',
+            content_type='application/pdf',
+        )
+
+        response = admin_api_client.get(f'/api/v1/admin/users/{user.id}/')
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()['personal_document_count'] == 1
+        assert response.json()['last_login_at'] is not None
+
+
 
 

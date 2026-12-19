@@ -573,6 +573,12 @@ export const updateDataroom = (id, data) => api.patch(`/datarooms/${id}/`, data)
 export const getDataroomCollaborators = (dataroomId) => api.get(`/datarooms/${dataroomId}/collaborators/`);
 export const addDataroomCollaborators = (dataroomId, data) => api.post(`/datarooms/${dataroomId}/collaborators/`, data);
 export const removeDataroomCollaborator = (dataroomId, userId) => api.delete(`/datarooms/${dataroomId}/collaborators/${userId}/`);
+export const updateDataroomCollaboratorGroup = (dataroomId, userId, permissionGroupId) =>
+  api.patch(`/datarooms/${dataroomId}/collaborators/${userId}/`, { permission_group_id: permissionGroupId });
+export const getDataroomPermissionGroups = () => api.get('/dataroom-permission-groups/');
+export const createDataroomPermissionGroup = (data) => api.post('/dataroom-permission-groups/', data);
+export const updateDataroomPermissionGroup = (id, data) => api.patch(`/dataroom-permission-groups/${id}/`, data);
+export const deleteDataroomPermissionGroup = (id) => api.delete(`/dataroom-permission-groups/${id}/`);
 export const transferDataroomOwnership = (dataroomId, newOwnerId) => api.post(`/datarooms/${dataroomId}/transfer-ownership/`, { new_owner_id: newOwnerId });
 export const getEligibleCollaborators = (dataroomId, query = '') => api.get(`/datarooms/${dataroomId}/eligible-collaborators/`, { params: query ? { q: query } : {} });
 export const updateDataroomBranding = (id, {
@@ -690,6 +696,8 @@ export const uploadDataroomDocument = async (dataroomId, file, destinationFolder
   });
 };
 export const getDataroomFolderContents = (folderId) => api.get(`/dataroom-folders/${folderId}/`);
+export const getDataroomFolderAccess = (folderId) => api.get(`/dataroom-folders/${folderId}/access/`);
+export const updateDataroomFolderAccess = (folderId, data) => api.put(`/dataroom-folders/${folderId}/access/`, data);
 export const getShareLinksForDataroom = (dataroomId) => api.get(`/share-links/?dataroom_id=${dataroomId}`);
 export const updateDataroomLinkSettings = (linkId, settings) => api.patch(`/share-links/${linkId}/dataroom-settings/`, settings);
 export const getDataroomViewSessions = (dataroomId, page = 1) => api.get(`/datarooms/${dataroomId}/view-sessions/?page=${page}`);
@@ -748,6 +756,7 @@ export const exportAdminUsers = (params = {}) => {
 export const getAdminUserDetails = (id) => api.get(`/admin/users/${id}/`);
 export const getAdminUserShareLinks = (id, page = 1) => api.get(`/admin/users/${id}/share-links/?page=${page}`);
 export const getAdminUserDatarooms = (id, page = 1) => api.get(`/admin/users/${id}/datarooms/?page=${page}`);
+export const getAdminUserDataroomAccess = (id) => api.get(`/admin/users/${id}/dataroom-access/`);
 export const createAdminUser = (data) => api.post('/admin/users/', data);
 export const updateAdminUser = (id, data) => api.patch(`/admin/users/${id}/`, data);
 export const deleteAdminUser = (id) => api.delete(`/admin/users/${id}/`);

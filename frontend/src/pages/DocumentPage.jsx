@@ -8,6 +8,8 @@ import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { Loader2, AlertTriangle, Shield } from 'lucide-react';
 import { renameDocument, getDocumentDetails, getDocumentStatus, getDocumentViews, getDocumentStats, deleteShareLink, uploadNewVersion, getDocumentDownloadUrl, deleteDocument, getDataroom, getDataroomFolderContents, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, refreshCloudDocument, importCloudVersion } from '../services/api';
 import { getLocalizedErrorMessage } from '../utils/errorTranslator';
+import { isDataroomOwner } from '../utils/formatters';
+import { getDataroomPermissions, hasDataroomPermission } from '../utils/dataroomPermissions';
 import { DocumentHeader } from '../components/documents/DocumentHeader';
 import { LinksTable } from '../components/documents/LinksTable';
 import { ViewSessionsTable } from '../components/documents/ViewSessionsTable';
@@ -51,6 +53,7 @@ export function DocumentPage() {
   const [activeCloudImport, setActiveCloudImport] = useState(null);
   const [isCreateRequestOpen, setIsCreateRequestOpen] = useState(false);
   const [orgUsers, setOrgUsers] = useState([]);
+  const [dataroomContext, setDataroomContext] = useState(null);
 
   useEffect(() => {
     const fetchProviders = async () => {
@@ -109,9 +112,10 @@ export function DocumentPage() {
       }
 
       let dataroomContextData = null;
+      setDataroomContext(null);
       if (fromDataroomId) {
         try {
-          const contextPromises = [getDataroom(fromDataroomId)];
+          const contextPromises = [getDataroom(fromDataroomId, { content: 'full' })];
           if (fromFolderId) {
             contextPromises.push(getDataroomFolderContents(fromFolderId));
           }
@@ -120,6 +124,7 @@ export function DocumentPage() {
             dataroom: drResponse.data,
             folder: drFolderResponseResult ? drFolderResponseResult.data : null,
           };
+          setDataroomContext(dataroomContextData);
         } catch (contextError) {
           console.error("Failed to fetch dataroom context:", contextError);
           // Continue without context if it fails
@@ -150,6 +155,25 @@ export function DocumentPage() {
   const isOwner = document?.created_by === user?.id || document?.created_by_user?.id === user?.id;
   const isOrgAdmin = user?.role === 'admin';
   const canManage = Boolean(document && (isOwner || isOrgAdmin));
+  const dataroomPermissions = getDataroomPermissions(dataroomContext?.dataroom, user);
+  const dataroomItem = (dataroomContext?.dataroom?.items || []).find(
+    (item) => String(item.document_id) === String(documentId),
+  );
+  const canRequestSignature = Boolean(
+    document?.type === 'pdf' && (
+      !dataroomContext?.dataroom
+        ? canManage
+        : (
+          isOrgAdmin
+          || isDataroomOwner(dataroomContext.dataroom, user)
+          || (
+            hasDataroomPermission(dataroomPermissions, 'request_signature')
+            && isOwner
+            && dataroomItem?.is_direct_upload === true
+          )
+        )
+    ),
+  );
 
   const fetchViews = useCallback(async () => {
     if (!canManage) return;
@@ -509,7 +533,7 @@ export function DocumentPage() {
         onVersionHistory={() => navigate(`/documents/${documentId}/versions`)}
         onDelete={handleDelete}
         onRenameDocument={handleRenameDocument}
-        onRequestSignature={document?.type === 'pdf' && canManage ? () => setIsCreateRequestOpen(true) : undefined}
+        onRequestSignature={canRequestSignature ? () => setIsCreateRequestOpen(true) : undefined}
         isProcessing={isProcessing}
         cloudProviders={cloudProviders}
         canManage={canManage}

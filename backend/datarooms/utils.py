@@ -65,10 +65,16 @@ def build_ordered_dataroom_items(scope_rows, folders_data, documents_data):
     return merged
 
 
+def is_dataroom_owner(user, dataroom) -> bool:
+    if not user or not user.is_authenticated:
+        return False
+    return getattr(dataroom, 'created_by_id', None) == user.id
+
+
 def is_dataroom_owner_or_admin(user, dataroom) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if getattr(dataroom, 'created_by_id', None) == user.id:
+    if is_dataroom_owner(user, dataroom):
         return True
     if getattr(user, 'role', '') == 'admin' and getattr(dataroom, 'organization_id', None) == getattr(user, 'organization_id', None):
         return True

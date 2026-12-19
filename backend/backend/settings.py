@@ -614,12 +614,12 @@ FILE_REQUESTS_ENABLED = os.environ.get('FILE_REQUESTS_ENABLED', 'True').lower() 
 
 # OpenAPI / Swagger documentation toggle (default ON).
 SWAGGER_ENABLED = os.environ.get('SWAGGER_ENABLED', 'True').lower() in ('true', '1', 'yes')
-# Dataroom collaborator content policy (default ON).
-COLLABORATORS_OWN_DELETE_ONLY = True
-# Dataroom creation policy (default ON — admins only).
-DATAROOM_CREATE_ADMIN_ONLY = True
-
-
+# Dataroom creation policy (default ON — only organization admins may create).
+DATAROOM_CREATE_ADMIN_ONLY = os.environ.get('DATAROOM_CREATE_ADMIN_ONLY', 'True').lower() in (
+    'true',
+    '1',
+    'yes',
+)
 # Path to the TTF/OTF font file to be used for watermarking.
 # This font should support the characters you intend to display (e.g., CJK for Chinese).
 # You must provide this font file at the specified path.

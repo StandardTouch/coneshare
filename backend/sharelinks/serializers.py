@@ -385,9 +385,8 @@ class ShareLinkSerializer(serializers.ModelSerializer):
                     if not (is_owner or is_admin):
                         raise serializers.ValidationError({'document': 'You do not have permission to share this document.'})
                 if dataroom:
-                    is_owner = dataroom.created_by_id is not None and dataroom.created_by_id == user.id
-                    is_collaborator = dataroom.collaborators.filter(user=user).exists()
-                    if not (is_owner or is_admin or is_collaborator):
+                    from datarooms.access import has_dataroom_permission
+                    if not has_dataroom_permission(user, dataroom, 'create_link'):
                         raise serializers.ValidationError({'dataroom': 'You do not have permission to share this dataroom.'})
 
         enable_watermark = data.get('enable_watermark', self.instance.enable_watermark if self.instance else False)

@@ -172,9 +172,9 @@ class TestDataroomViewSet:
 
         # The number of queries should remain constant regardless of document count.
         # Current expected queries:
-        # 1 (get folder + dataroom via select_related) + 2 (ancestor chain) + 1 (AppConfiguration for modify policy)
-        # + 1 (get children) + 1 (get documents) + 1 (check item-order rows for this scope) = 7
-        with django_assert_num_queries(7):
+        # 1 (get folder + dataroom via select_related) + 2 (ancestor chain)
+        # + 1 (get children) + 1 (get documents) + 1 (check item-order rows for this scope) = 6
+        with django_assert_num_queries(6):
             url = f'/api/v1/dataroom-folders/{target_folder.id}/'
             response = api_client.get(url)
             print(response.json()['ancestors'])
@@ -1452,6 +1452,51 @@ class TestDataroomViewSet:
         res_again = api_client.post(url_finalize, data_finalize, format='json')
         assert res_again.status_code == status.HTTP_202_ACCEPTED
         assert Document.objects.filter(name='test_file.pdf').exists()
+
+    @patch('documents.services.fileserver_client.delete_file')
+    def test_direct_upload_deletion_keeps_document_when_signature_request_exists(
+        self, mock_delete_file, api_client, dataroom
+    ):
+        """
+        Removing a signed dataroom PDF must keep the backing document and files
+        so signature records, preview, and audit trail still work.
+        """
+        from esign.models import SignatureRequest
+
+        url_finalize = f'/api/v1/datarooms/{dataroom.id}/uploads/finalize/'
+        data_finalize = {
+            'storage_key': f'{dataroom.organization.id}/uploads/signed_handover.pdf',
+            'unique_name': 'signed_handover.pdf',
+            'file_size': 1024,
+            'content_type': 'application/pdf',
+        }
+        res = api_client.post(url_finalize, data_finalize, format='json')
+        assert res.status_code == status.HTTP_202_ACCEPTED
+
+        document = Document.objects.get(name='signed_handover.pdf')
+        dataroom_doc = DataroomDocument.objects.get(name='signed_handover.pdf', dataroom=dataroom)
+        SignatureRequest.objects.create(
+            organization=dataroom.organization,
+            document=document,
+            created_by=dataroom.created_by,
+            title='Sign signed_handover.pdf',
+            status='completed',
+        )
+
+        url_remove = f'/api/v1/datarooms/{dataroom.id}/remove-content/'
+        response_remove = api_client.post(
+            url_remove,
+            {'dataroom_document_ids': [str(dataroom_doc.id)], 'dataroom_folder_ids': []},
+            format='json',
+        )
+        assert response_remove.status_code == status.HTTP_204_NO_CONTENT
+        assert not DataroomDocument.objects.filter(id=dataroom_doc.id).exists()
+        assert Document.objects.filter(id=document.id).exists()
+        mock_delete_file.assert_not_called()
+
+        retrieve = api_client.get(f'/api/v1/documents/{document.id}/')
+        assert retrieve.status_code == status.HTTP_200_OK
+        assert retrieve.data['id'] == str(document.id)
 
     @patch('documents.services.fileserver_client.delete_file', side_effect=APIException("Storage service unavailable"))
     def test_remove_content_resilient_to_storage_delete_failure(self, mock_delete_file, api_client, dataroom):

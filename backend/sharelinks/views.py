@@ -33,10 +33,17 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from backend.utils import get_client_ip
 from core.i18n_utils import resolve_email_language
 from core.services import get_dynamic_setting
-from datarooms.models import (DataroomDocument, DataroomFolder, DataroomItemOrder)
+from datarooms.models import (Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder)
 from datarooms.serializers import (PublicDataroomDocumentSerializer,
                                    PublicDataroomFolderSerializer)
 from datarooms.views import get_dataroom_queryset_for_user
+from datarooms.access import (
+    has_dataroom_permission,
+    user_can_see_document,
+    user_can_see_folder,
+    visible_folder_ids_for_user,
+)
+from datarooms.utils import is_dataroom_owner_or_admin
 from documents.fileserver import fileserver_client
 from documents.services import (
     preview_status_for_render_status,
@@ -646,6 +653,10 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         accessible_datarooms = get_dataroom_queryset_for_user(user)
         if dataroom_id:
             dataroom = get_object_or_404(accessible_datarooms, id=dataroom_id)
+            from datarooms.access import has_dataroom_permission
+            from datarooms.utils import is_dataroom_owner_or_admin
+            if not is_dataroom_owner_or_admin(user, dataroom) and not has_dataroom_permission(user, dataroom, 'links_tab'):
+                return ShareLink.objects.none()
             return ShareLink.objects.filter(dataroom=dataroom).prefetch_related('dataroom_settings')
 
         # Access Control Policy:
@@ -661,15 +672,21 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
 
         return ShareLink.objects.filter(base_filter).distinct().prefetch_related('dataroom_settings')
 
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.dataroom_id:
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, instance.dataroom, 'links_tab'):
+                raise PermissionDenied("You do not have permission to view links in this dataroom.")
+        return super().retrieve(request, *args, **kwargs)
+
     def perform_update(self, serializer):
         instance = self.get_object()
         user = self.request.user
         is_admin = getattr(user, 'role', '') == 'admin' and instance.organization_id == user.organization_id
         if instance.dataroom_id:
-            is_owner = instance.dataroom.created_by_id == user.id
-            is_collaborator = instance.dataroom.collaborators.filter(user=user).exists()
-            is_creator = instance.created_by_id == user.id and is_collaborator
-            if not (is_creator or is_owner or is_admin):
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(user, instance.dataroom, 'edit_link'):
                 raise PermissionDenied("You do not have permission to update this share link.")
         else:
             if instance.created_by_id != user.id and not is_admin:
@@ -680,10 +697,8 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         user = self.request.user
         is_admin = getattr(user, 'role', '') == 'admin' and instance.organization_id == user.organization_id
         if instance.dataroom_id:
-            is_owner = instance.dataroom.created_by_id == user.id
-            is_collaborator = instance.dataroom.collaborators.filter(user=user).exists()
-            is_creator = instance.created_by_id == user.id and is_collaborator
-            if not (is_creator or is_owner or is_admin):
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(user, instance.dataroom, 'delete_link'):
                 raise PermissionDenied("You do not have permission to delete this share link.")
         else:
             if instance.created_by_id != user.id and not is_admin:
@@ -693,6 +708,10 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='view-sessions')
     def view_sessions(self, request, pk=None):
         share_link = self.get_object()
+        if share_link.dataroom_id:
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, share_link.dataroom, 'view_link_analytics'):
+                raise PermissionDenied("You do not have permission to view link analytics.")
         view_queryset = share_link.view_sessions.prefetch_related(
             'page_views',
             'link_clicks',
@@ -715,6 +734,10 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         Creates a short-lived, single-use preview session for the share link owner.
         """
         share_link = self.get_object()  # This correctly uses the scoped get_queryset
+        if share_link.dataroom_id:
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, share_link.dataroom, 'copy_preview_link'):
+                raise PermissionDenied("You do not have permission to preview this share link.")
 
         # Clean up any old, expired sessions for this link to prevent clutter
         share_link.preview_sessions.filter(expires_at__lt=timezone.now()).delete()
@@ -739,12 +762,8 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Permission check: Active Link creator, Dataroom Owner, or Org Admin
-        is_owner = bool(share_link.dataroom and share_link.dataroom.created_by_id == request.user.id)
-        is_collaborator = bool(share_link.dataroom and share_link.dataroom.collaborators.filter(user=request.user).exists())
-        is_creator = share_link.created_by_id == request.user.id and is_collaborator
-        is_admin = getattr(request.user, 'role', '') == 'admin' and share_link.organization_id == request.user.organization_id
-        if not (is_creator or is_owner or is_admin):
+        from datarooms.access import has_dataroom_permission
+        if not has_dataroom_permission(request.user, share_link.dataroom, 'manage_link_permissions'):
             raise PermissionDenied("You do not have permission to update settings for this share link.")
 
         serializer = ShareLinkDataroomSettingUpdateSerializer(data=request.data, many=True)
@@ -766,35 +785,6 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
                 {"detail": "One or more setting IDs are invalid or do not belong to this share link."},
                 status=status.HTTP_400_BAD_REQUEST
             )
-
-        from datarooms.collaborator_delete_permissions import (
-            COLLABORATOR_MODIFY_DENIED_DETAIL,
-            assert_user_may_modify_dataroom_document,
-            assert_user_may_modify_dataroom_folder,
-            collaborators_own_delete_only_enabled,
-        )
-        from datarooms.utils import is_dataroom_owner_or_admin
-
-        if (
-            collaborators_own_delete_only_enabled()
-            and share_link.dataroom
-            and not is_dataroom_owner_or_admin(request.user, share_link.dataroom)
-        ):
-            settings_qs = ShareLinkDataroomSetting.objects.filter(
-                id__in=setting_ids, share_link=share_link
-            ).select_related('dataroom_document', 'dataroom_folder')
-            try:
-                for setting in settings_qs:
-                    if setting.dataroom_document_id:
-                        assert_user_may_modify_dataroom_document(
-                            request.user, setting.dataroom_document
-                        )
-                    elif setting.dataroom_folder_id:
-                        assert_user_may_modify_dataroom_folder(
-                            request.user, setting.dataroom_folder
-                        )
-            except PermissionDenied:
-                raise PermissionDenied(COLLABORATOR_MODIFY_DENIED_DETAIL)
 
         try:
             with transaction.atomic():
@@ -1681,7 +1671,8 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
                 Q(share_link__created_by=self.request.user)
                 | Q(document__created_by=self.request.user)
                 | Q(dataroom__created_by=self.request.user)
-            )
+                | Q(dataroom__collaborators__user=self.request.user)
+            ).distinct()
 
         share_link_id = self.request.query_params.get('share_link_id')
         document_id = self.request.query_params.get('document_id')
@@ -1698,9 +1689,41 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
             )
         if dataroom_id:
             queryset = queryset.filter(dataroom_id=dataroom_id)
+            dataroom = Dataroom.objects.filter(id=dataroom_id).first()
+            if dataroom and not is_dataroom_owner_or_admin(self.request.user, dataroom):
+                visible_ids = visible_folder_ids_for_user(self.request.user, dataroom) or set()
+                queryset = queryset.filter(
+                    Q(dataroom_folder_id__isnull=True, dataroom_document__isnull=True)
+                    | Q(dataroom_folder_id__in=visible_ids)
+                    | Q(dataroom_document__folder_id__isnull=True)
+                    | Q(dataroom_document__folder_id__in=visible_ids)
+                )
         if thread_status:
             queryset = queryset.filter(status=thread_status)
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        dataroom_id = request.query_params.get('dataroom_id')
+        if dataroom_id:
+            dataroom = Dataroom.objects.filter(
+                id=dataroom_id,
+                organization=request.user.organization,
+            ).first()
+            if dataroom and not has_dataroom_permission(request.user, dataroom, 'qna_tab'):
+                raise PermissionDenied("You do not have permission to view Q&A in this dataroom.")
+        return super().list(request, *args, **kwargs)
+
+    def retrieve(self, request, *args, **kwargs):
+        thread = self.get_object()
+        if thread.dataroom_id:
+            if not has_dataroom_permission(request.user, thread.dataroom, 'qna_tab'):
+                raise PermissionDenied("You do not have permission to view Q&A in this dataroom.")
+            if not is_dataroom_owner_or_admin(request.user, thread.dataroom):
+                if thread.dataroom_folder_id and not user_can_see_folder(request.user, thread.dataroom_folder):
+                    raise PermissionDenied("You do not have permission to view this Q&A thread.")
+                if thread.dataroom_document_id and not user_can_see_document(request.user, thread.dataroom_document):
+                    raise PermissionDenied("You do not have permission to view this Q&A thread.")
+        return super().retrieve(request, *args, **kwargs)
 
     def _get_manageable_share_link(self, share_link_id):
         queryset = ShareLink.objects.select_related('document', 'dataroom', 'created_by').filter(
@@ -1708,10 +1731,18 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
             created_by__organization=self.request.user.organization,
         )
         if self.request.user.role != 'admin':
-            queryset = queryset.filter(created_by=self.request.user)
+            queryset = queryset.filter(
+                Q(created_by=self.request.user)
+                | Q(dataroom__created_by=self.request.user)
+                | Q(dataroom__collaborators__user=self.request.user)
+            )
         link = queryset.first()
         if not link:
             raise NotFound(detail="Share link not found.")
+        if link.dataroom_id:
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(self.request.user, link.dataroom, 'start_thread'):
+                raise PermissionDenied("You do not have permission to start a Q&A thread.")
         return link
 
     def create(self, request, *args, **kwargs):
@@ -1773,6 +1804,10 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
 
     def partial_update(self, request, *args, **kwargs):
         thread = self.get_object()
+        if thread.dataroom_id:
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, thread.dataroom, 'close_reopen_thread'):
+                raise PermissionDenied("You do not have permission to close or reopen this Q&A thread.")
         serializer = QnAThreadStatusUpdateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -1794,6 +1829,10 @@ class QnAThreadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     @action(detail=True, methods=['post'], url_path='messages')
     def create_message(self, request, pk=None):
         thread = self.get_object()
+        if thread.dataroom_id:
+            from datarooms.access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, thread.dataroom, 'reply_qna'):
+                raise PermissionDenied("You do not have permission to reply to this Q&A thread.")
         serializer = QnAMessageCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

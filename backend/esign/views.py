@@ -48,6 +48,40 @@ def check_esign_enabled():
         raise PermissionDenied(_("E-Signature feature is not enabled."))
 
 
+def _assert_can_request_signature(user, document):
+    if document is None:
+        raise PermissionDenied(_("You do not have permission to request a signature for this document."))
+
+    from datarooms.models import DataroomDocument
+    from datarooms.access import has_dataroom_permission
+    from datarooms.services import is_direct_upload_dataroom_document
+    from datarooms.utils import is_dataroom_owner
+
+    is_pdf = (getattr(document, 'type', '') or '').lower() == 'pdf' or str(getattr(document, 'name', '')).lower().endswith('.pdf')
+    dataroom_docs = list(
+        DataroomDocument.objects.filter(document=document).select_related('dataroom', 'document', 'document__folder')
+    )
+    if not dataroom_docs:
+        is_admin = getattr(user, 'role', '') == 'admin' and document.organization_id == user.organization_id
+        if document.created_by_id == user.id or is_admin:
+            return
+        raise PermissionDenied(_("You do not have permission to request a signature for this document."))
+
+    for dataroom_doc in dataroom_docs:
+        dataroom = dataroom_doc.dataroom
+        is_admin = getattr(user, 'role', '') == 'admin' and dataroom.organization_id == user.organization_id
+        if is_admin or is_dataroom_owner(user, dataroom):
+            return
+        if (
+            is_pdf
+            and has_dataroom_permission(user, dataroom, 'request_signature')
+            and document.created_by_id == user.id
+            and is_direct_upload_dataroom_document(dataroom_doc)
+        ):
+            return
+    raise PermissionDenied(_("You do not have permission to request a signature for this document."))
+
+
 class SignatureRequestViewSet(viewsets.ModelViewSet):
     """
     ViewSet for signature requests.
@@ -121,6 +155,8 @@ class SignatureRequestViewSet(viewsets.ModelViewSet):
             organization=self.request.user.organization,
             deleted_at__isnull=True
         )
+        document = serializer.validated_data.get('document')
+        _assert_can_request_signature(self.request.user, document)
         
         # Set user queryset for signers
         for signer_serializer in serializer.fields['signers'].child.fields.values():

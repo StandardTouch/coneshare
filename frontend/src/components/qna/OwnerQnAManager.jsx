@@ -33,7 +33,14 @@ function shareLinkLabel(link, index) {
 
 const EMPTY_SHARE_LINKS = [];
 
-export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLinks = EMPTY_SHARE_LINKS }) {
+export function OwnerQnAManager({
+  documentId = null,
+  dataroomId = null,
+  shareLinks = EMPTY_SHARE_LINKS,
+  canStartThread = true,
+  canReply = true,
+  canCloseReopen = true,
+}) {
   const { t } = useTranslation();
   const [threads, setThreads] = useState([]);
   const [selectedThreadId, setSelectedThreadId] = useState(null);
@@ -205,6 +212,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
               </button>
             ))}
           </div>
+          {canStartThread && (
           <Button
             type="button"
             variant={isCreateOpen ? 'outline' : 'default'}
@@ -225,6 +233,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
               </>
             )}
           </Button>
+          )}
           <Button type="button" variant="outline" size="icon" onClick={loadThreads} disabled={isLoading} aria-label={t('qna.refreshQna')}>
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
@@ -343,7 +352,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
                     <Badge className={selectedThread.status === 'closed' ? 'border-gray-300 text-gray-600' : 'border-emerald-200 text-emerald-700'}>
                       {selectedThread.status === 'closed' ? t('qna.closed') : t('qna.open')}
                     </Badge>
-                    {selectedThread.status === 'closed' ? (
+                    {canCloseReopen && (selectedThread.status === 'closed' ? (
                       <Button type="button" variant="outline" size="sm" onClick={() => handleStatusChange('open')}>
                         {t('qna.reopen')}
                       </Button>
@@ -352,7 +361,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
                         <CheckCircle2 className="mr-2 h-4 w-4" />
                         {t('qna.close')}
                       </Button>
-                    )}
+                    ))}
                   </div>
                 </div>
               </div>
@@ -369,6 +378,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
                 ))}
               </div>
 
+              {canReply && (
               <form className="flex gap-2 border-t p-4" onSubmit={handleReply}>
                 <Textarea
                   aria-label="Owner Q&A reply"
@@ -387,6 +397,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
                   <Send className="h-4 w-4" />
                 </Button>
               </form>
+              )}
             </>
           )}
         </div>

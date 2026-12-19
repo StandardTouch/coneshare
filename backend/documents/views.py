@@ -48,6 +48,7 @@ from .services import (
 )
 
 from .renderers import get_renderer
+from datarooms.access import user_can_open_document
 
 
 logger = logging.getLogger(__name__)
@@ -639,6 +640,12 @@ class DocumentDownloadView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+        if not user_can_open_document(request.user, document):
+            return Response(
+                {"detail": "Access denied or document not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
         primary_version = document.versions.filter(is_primary=True).first()
         if not primary_version:
             return Response(
@@ -686,6 +693,12 @@ class DocumentPreviewDataView(APIView):
         try:
             document = get_document_queryset_for_user(request.user).get(id=document_id)
         except Document.DoesNotExist:
+            return Response(
+                {"detail": "Access denied or document not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if not user_can_open_document(request.user, document):
             return Response(
                 {"detail": "Access denied or document not found."},
                 status=status.HTTP_404_NOT_FOUND
@@ -930,6 +943,12 @@ class DocumentViewSet(viewsets.ModelViewSet):
         ).prefetch_related(
             'versions', 'share_links', 'share_links__view_sessions'
         )
+
+    def get_object(self):
+        document = super().get_object()
+        if not user_can_open_document(self.request.user, document):
+            raise PermissionDenied("You do not have permission to open this document.")
+        return document
 
     def perform_update(self, serializer):
         if serializer.instance.created_by != self.request.user and getattr(self.request.user, 'role', '') != 'admin':

@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q, Sum
+from django.db.models.deletion import ProtectedError
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
@@ -486,6 +487,11 @@ def delete_folder_and_contents(folder: Folder):
     descendants = folder.get_descendants()
     all_folders_to_delete = [folder] + descendants
     documents_to_delete = Document.objects.filter(folder__in=all_folders_to_delete)
+    if documents_to_delete.filter(signature_requests__isnull=False).exists():
+        raise ProtectedError(
+            "Cannot delete a folder that contains documents with signature requests.",
+            set(documents_to_delete.filter(signature_requests__isnull=False)),
+        )
 
     total_size = documents_to_delete.aggregate(total=Sum('file_size'))['total'] or 0
 
@@ -536,6 +542,12 @@ def delete_document_and_files(document: Document, is_vault: Optional[bool] = Non
     If is_vault is provided, uses it directly to determine whether to skip decrementing
     personal storage quota, avoiding hierarchy traversal queries on bulk deletions.
     """
+    if document.signature_requests.exists():
+        raise ProtectedError(
+            "Cannot delete a document that has signature requests.",
+            {document},
+        )
+
     storage_keys_to_delete = set()
 
     for version in document.versions.all():

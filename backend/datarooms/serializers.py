@@ -23,9 +23,9 @@ from .models import (
     BANNER_MODE_CHOICES,
     LOGO_MODE_CHOICES,
 )
-from .collaborator_delete_permissions import user_can_modify_dataroom_item
 from .utils import build_ordered_dataroom_items, is_dataroom_owner_or_admin
 from .services import get_dataroom_storage_used_bytes
+from .access import filter_visible_documents, filter_visible_folders
 
 HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 MAX_STORAGE_QUOTA_MB = 1048576  # 1 TB (1,048,576 MB)
@@ -109,11 +109,23 @@ class DataroomCollaboratorUserSerializer(serializers.ModelSerializer):
 class DataroomCollaboratorSerializer(serializers.ModelSerializer):
     user = DataroomCollaboratorUserSerializer(read_only=True)
     invited_by = DataroomCollaboratorUserSerializer(read_only=True)
+    permission_group = serializers.SerializerMethodField()
 
     class Meta:
         model = DataroomCollaborator
-        fields = ['id', 'dataroom', 'user', 'role', 'invited_by', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'dataroom', 'user', 'role', 'invited_by', 'created_at', 'updated_at']
+        fields = ['id', 'dataroom', 'user', 'role', 'invited_by', 'permission_group', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'dataroom', 'user', 'role', 'invited_by', 'permission_group', 'created_at', 'updated_at']
+
+    def get_permission_group(self, obj):
+        group = obj.permission_group
+        if not group:
+            return None
+        return {
+            'id': str(group.id),
+            'name': group.name,
+            'slug': group.slug,
+            'permissions': group.permission_map(),
+        }
 
 
 class DataroomAddCollaboratorSerializer(serializers.Serializer):
@@ -128,6 +140,11 @@ class DataroomAddCollaboratorSerializer(serializers.Serializer):
         allow_blank=True,
         default="",
         help_text="Single user email to add as a collaborator."
+    )
+    permission_group_id = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text="Permission group ULID assigned to the new collaborators."
     )
 
     def validate(self, data):
@@ -150,6 +167,7 @@ class DataroomSerializer(serializers.ModelSerializer):
     remove_brand_logo_override = serializers.BooleanField(write_only=True, required=False, default=False)
     owner = serializers.SerializerMethodField()
     current_user_role = serializers.SerializerMethodField()
+    current_user_permissions = serializers.SerializerMethodField()
     collaborator_count = serializers.SerializerMethodField()
 
     def _get_branding_banner_url(self, obj):
@@ -212,15 +230,19 @@ class DataroomSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         request = self.context.get('request')
         if self.instance and request and hasattr(request, 'user') and request.user and request.user.is_authenticated:
-            if not is_dataroom_owner_or_admin(request.user, self.instance):
-                branding_fields = {
-                    'branding_banner', 'remove_branding_banner',
-                    'brand_primary_color', 'brand_secondary_color', 'brand_accent_color',
-                    'banner_mode', 'logo_mode', 'brand_logo_override', 'remove_brand_logo_override'
-                }
-                changed_branding = set(attrs.keys()) & branding_fields
-                if changed_branding:
-                    raise PermissionDenied("Only the dataroom owner or an organization admin can modify branding settings.")
+            from .access import has_dataroom_permission
+            branding_fields = {
+                'branding_banner', 'remove_branding_banner',
+                'brand_primary_color', 'brand_secondary_color', 'brand_accent_color',
+                'banner_mode', 'logo_mode', 'brand_logo_override', 'remove_brand_logo_override'
+            }
+            display_fields = {'show_file_index', 'enable_qna'}
+            changed_branding = set(attrs.keys()) & branding_fields
+            changed_display = set(attrs.keys()) & display_fields
+            if changed_branding and not has_dataroom_permission(request.user, self.instance, 'branding'):
+                raise PermissionDenied("You do not have permission to modify branding settings.")
+            if changed_display and not has_dataroom_permission(request.user, self.instance, 'display_settings'):
+                raise PermissionDenied("You do not have permission to modify display settings.")
         return attrs
 
     @extend_schema_field(DataroomCollaboratorUserSerializer(allow_null=True))
@@ -242,6 +264,15 @@ class DataroomSerializer(serializers.ModelSerializer):
         if any(c.user_id == user.id for c in obj.collaborators.all()):
             return 'collaborator'
         return 'none'
+
+    @extend_schema_field(serializers.DictField())
+    def get_current_user_permissions(self, obj):
+        request = self.context.get('request')
+        if not request or not hasattr(request, 'user'):
+            from .permission_catalog import empty_permissions
+            return empty_permissions()
+        from .access import get_user_dataroom_permissions
+        return get_user_dataroom_permissions(request.user, obj)
 
     @extend_schema_field(serializers.IntegerField())
     def get_collaborator_count(self, obj) -> int:
@@ -265,15 +296,16 @@ class DataroomSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f"Storage quota cannot exceed {MAX_STORAGE_QUOTA_MB} MB (1 TB).")
         request = self.context.get('request')
         if self.instance and request and hasattr(request, 'user') and request.user and request.user.is_authenticated:
-            if not is_dataroom_owner_or_admin(request.user, self.instance):
-                raise PermissionDenied("Only the dataroom owner or an organization admin can update the storage quota.")
+            from .access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, self.instance, 'storage'):
+                raise PermissionDenied("You do not have permission to update the storage quota.")
         return value
 
     class Meta:
         model = Dataroom
         fields = [
             'id', 'name', 'organization', 'created_at', 'updated_at', 'created_by',
-            'owner', 'current_user_role', 'collaborator_count',
+            'owner', 'current_user_role', 'current_user_permissions', 'collaborator_count',
             'storage_quota_mb', 'storage_used_bytes', 'storage_version',
             'show_file_index',
             'enable_qna',
@@ -283,7 +315,7 @@ class DataroomSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'organization', 'created_at', 'updated_at', 'created_by',
-            'owner', 'current_user_role', 'collaborator_count',
+            'owner', 'current_user_role', 'current_user_permissions', 'collaborator_count',
             'storage_used_bytes', 'storage_version'
         ]
 
@@ -328,42 +360,17 @@ class DataroomSerializer(serializers.ModelSerializer):
         return data
 
 
-def _cached_item_permission(serializer, obj, item_type: str) -> bool:
-    cache_attr = '_coneshare_can_modify_cache'
-    cached = getattr(obj, cache_attr, None)
-    if cached is not None:
-        return cached
-    request = serializer.context.get('request')
-    user = getattr(request, 'user', None)
-    if not user or not user.is_authenticated:
-        result = False
-    else:
-        result = user_can_modify_dataroom_item(user, obj.dataroom, item_type, obj)
-    setattr(obj, cache_attr, result)
-    return result
-
-
 class DataroomFolderSerializer(serializers.ModelSerializer):
     ancestors = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
-    can_delete = serializers.SerializerMethodField()
-    can_modify = serializers.SerializerMethodField()
 
     class Meta:
         model = DataroomFolder
         fields = [
             'id', 'name', 'dataroom', 'parent', 'is_starred',
-            'created_at', 'updated_at', 'ancestors', 'created_by', 'can_delete', 'can_modify',
+            'created_at', 'updated_at', 'ancestors', 'created_by',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'ancestors', 'created_by', 'can_delete', 'can_modify']
-
-    @extend_schema_field(serializers.BooleanField())
-    def get_can_modify(self, obj) -> bool:
-        return _cached_item_permission(self, obj, 'folder')
-
-    @extend_schema_field(serializers.BooleanField())
-    def get_can_delete(self, obj) -> bool:
-        return _cached_item_permission(self, obj, 'folder')
+        read_only_fields = ['id', 'created_at', 'updated_at', 'ancestors', 'created_by']
 
     @extend_schema_field(DataroomCollaboratorUserSerializer(allow_null=True))
     def get_created_by(self, obj):
@@ -409,24 +416,14 @@ class DataroomDocumentSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     dataroom_view_count = serializers.SerializerMethodField()
     is_direct_upload = serializers.BooleanField(read_only=True)
-    can_delete = serializers.SerializerMethodField()
-    can_modify = serializers.SerializerMethodField()
 
     class Meta:
         model = DataroomDocument
         fields = [
             'id', 'name', 'document_id', 'document_type', 'created_at',
             'file_size', 'updated_at', 'created_by', 'folder', 'is_starred',
-            'dataroom_view_count', 'is_direct_upload', 'can_delete', 'can_modify',
+            'dataroom_view_count', 'is_direct_upload',
         ]
-
-    @extend_schema_field(serializers.BooleanField())
-    def get_can_modify(self, obj) -> bool:
-        return _cached_item_permission(self, obj, 'document')
-
-    @extend_schema_field(serializers.BooleanField())
-    def get_can_delete(self, obj) -> bool:
-        return _cached_item_permission(self, obj, 'document')
 
     @extend_schema_field(serializers.CharField())
     def get_name(self, obj) -> str:
@@ -444,6 +441,7 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
     banner_images = serializers.SerializerMethodField()
     owner = serializers.SerializerMethodField()
     current_user_role = serializers.SerializerMethodField()
+    current_user_permissions = serializers.SerializerMethodField()
     collaborator_count = serializers.SerializerMethodField()
     collaborators = serializers.SerializerMethodField()
     storage_used_bytes = serializers.SerializerMethodField()
@@ -456,7 +454,7 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
         model = Dataroom
         fields = [
             'id', 'name', 'organization', 'created_at', 'updated_at', 'created_by',
-            'owner', 'current_user_role', 'collaborator_count', 'collaborators',
+            'owner', 'current_user_role', 'current_user_permissions', 'collaborator_count', 'collaborators',
             'storage_quota_mb', 'storage_used_bytes', 'storage_version',
             'show_file_index',
             'enable_qna',
@@ -487,13 +485,22 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
             return 'collaborator'
         return 'none'
 
+    @extend_schema_field(serializers.DictField())
+    def get_current_user_permissions(self, obj):
+        request = self.context.get('request')
+        if not request or not hasattr(request, 'user'):
+            from .permission_catalog import empty_permissions
+            return empty_permissions()
+        from .access import get_user_dataroom_permissions
+        return get_user_dataroom_permissions(request.user, obj)
+
     @extend_schema_field(serializers.IntegerField())
     def get_collaborator_count(self, obj) -> int:
         return len(obj.collaborators.all())
 
     @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_collaborators(self, obj):
-        collaborators = obj.collaborators.select_related('user', 'invited_by').order_by('created_at')
+        collaborators = obj.collaborators.select_related('user', 'invited_by', 'permission_group').order_by('created_at')
         return DataroomCollaboratorSerializer(collaborators, many=True).data
 
     @extend_schema_field(serializers.URLField(allow_null=True))
@@ -516,6 +523,10 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_items(self, obj):
         request = self.context.get('request')
+        if request and getattr(request, 'user', None):
+            from .access import has_dataroom_permission
+            if not has_dataroom_permission(request.user, obj, 'documents_tab'):
+                return []
         use_full_content = bool(request and request.query_params.get('content') == 'full')
         folder_parent_map = None
         if use_full_content:
@@ -543,6 +554,9 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
             ).order_by('created_at', 'id')
         folders_list = list(folders)
         documents_list = list(documents)
+        if request and getattr(request, 'user', None):
+            folders_list = filter_visible_folders(request.user, obj, folders_list)
+            documents_list = filter_visible_documents(request.user, obj, documents_list)
 
         folders_data = [
             DataroomFolderSerializer(folder, context=serializer_context).data

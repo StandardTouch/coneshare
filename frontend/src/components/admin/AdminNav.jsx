@@ -15,6 +15,7 @@ export function AdminNav() {
       ? [{ to: '/admin/roles', label: t('admin.roles.nav', { defaultValue: 'Roles' }) }]
       : []),
     { to: '/admin/datarooms', label: t('admin.datarooms') },
+    { to: '/admin/dataroom-permissions', label: t('admin.dataroomPermissions.nav') },
     { to: '/admin/login-activity', label: t('admin.loginActivity') },
     { to: '/admin/security-alerts', label: t('admin.securityAlerts') },
   ];

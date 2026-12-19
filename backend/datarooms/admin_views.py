@@ -26,6 +26,7 @@ from core.pagination import AdminPagination
 from core.permissions import APIKeyTierPermission, IsAdmin
 from documents.models import Document
 from sharelinks.models import ShareLink, ViewSession
+from .access import clear_folder_access_for_user
 from .models import Dataroom, DataroomCollaborator, DataroomDocument
 from .serializers import (
     AdminDataroomSerializer,
@@ -297,6 +298,11 @@ class AdminDataroomViewSet(viewsets.ModelViewSet):
 
         user_ids = serializer.validated_data.get('user_ids', [])
         email = serializer.validated_data.get('email', '').strip()
+        from .views import _resolve_permission_group
+        permission_group = _resolve_permission_group(
+            request.user.organization,
+            serializer.validated_data.get('permission_group_id'),
+        )
 
         users_to_add = []
         if email:
@@ -345,7 +351,11 @@ class AdminDataroomViewSet(viewsets.ModelViewSet):
                 collab, created = DataroomCollaborator.objects.get_or_create(
                     dataroom=dataroom,
                     user=target_user,
-                    defaults={'invited_by': request.user, 'role': DataroomCollaborator.ROLE_COLLABORATOR},
+                    defaults={
+                        'invited_by': request.user,
+                        'role': DataroomCollaborator.ROLE_COLLABORATOR,
+                        'permission_group': permission_group,
+                    },
                 )
                 if created:
                     created_collaborators.append(collab)
@@ -383,6 +393,7 @@ class AdminDataroomViewSet(viewsets.ModelViewSet):
             )
 
         collaborator.delete()
+        clear_folder_access_for_user(dataroom, user_id)
         return Response({"detail": "Collaborator removed successfully."}, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['get'], url_path='eligible-collaborators')

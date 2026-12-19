@@ -3,6 +3,7 @@ from rest_framework import status
 
 from core.models import User, Organization
 from datarooms.models import Dataroom, DataroomCollaborator, DataroomFolder, DataroomDocument
+from datarooms.permission_groups import ensure_default_permission_groups
 from datarooms.utils import get_dataroom_storage_folder_name
 from documents.models import Folder
 from sharelinks.models import ShareLink
@@ -196,12 +197,12 @@ class TestDataroomCollaborators:
         assert response.status_code == status.HTTP_200_OK
         assert response.data['current_user_role'] == 'collaborator'
 
-        # Create folder as collaborator
+        # Viewer collaborators cannot create folders
         response = api_client.post('/api/v1/dataroom-folders/', {
             'name': 'Collaborator Folder',
             'dataroom': str(dataroom.id)
         }, format='json')
-        assert response.status_code == status.HTTP_201_CREATED
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
         # Collaborator cannot delete dataroom
         del_response = api_client.delete(f'/api/v1/datarooms/{dataroom.id}/')
@@ -236,11 +237,18 @@ class TestDataroomCollaborators:
         DataroomCollaborator.objects.create(dataroom=dataroom, user=collab1, invited_by=user)
         DataroomCollaborator.objects.create(dataroom=dataroom, user=collab2, invited_by=user)
 
-        # Collab 1 creates a share link for the dataroom
+        # Only the dataroom owner can create a share link
         api_client.force_authenticate(user=collab1)
-        res = api_client.post('/api/v1/share-links/', {
+        collab_create = api_client.post('/api/v1/share-links/', {
             'dataroom': str(dataroom.id),
             'name': 'Collab1 Link',
+        }, format='json')
+        assert collab_create.status_code == status.HTTP_400_BAD_REQUEST
+
+        api_client.force_authenticate(user=user)
+        res = api_client.post('/api/v1/share-links/', {
+            'dataroom': str(dataroom.id),
+            'name': 'Owner Link',
         }, format='json')
         assert res.status_code == status.HTTP_201_CREATED
         link1_id = res.data['id']
@@ -252,7 +260,7 @@ class TestDataroomCollaborators:
         assert len(res_list.data) == 1
         assert res_list.data[0]['id'] == link1_id
 
-        # Collab 2 cannot edit or delete Collab 1's share link
+        # Collaborators cannot edit or delete the owner's share link
         res_edit = api_client.patch(f'/api/v1/share-links/{link1_id}/', {'name': 'Hacked Name'}, format='json')
         assert res_edit.status_code == status.HTTP_403_FORBIDDEN
 
@@ -273,7 +281,9 @@ class TestDataroomCollaborators:
         collab = User.objects.create_user(
             email="folder_collab@test.com", username="folder_collab@test.com", password="password", organization=organization, name="Folder Collab"
         )
-        DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
+        membership = DataroomCollaborator.objects.create(dataroom=dataroom, user=collab, invited_by=user)
+        membership.permission_group = ensure_default_permission_groups(organization)['editor']
+        membership.save(update_fields=['permission_group', 'updated_at'])
 
         api_client.force_authenticate(user=collab)
         res = api_client.post('/api/v1/dataroom-folders/', {
