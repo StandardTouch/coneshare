@@ -29,7 +29,11 @@ from filerequests.models import SecurityThreatEvent
 from sharelinks.models import ShareLink, ViewSession
 from sharelinks.serializers import ShareLinkSerializer
 from core.services import blacklist_all_user_tokens
-from .admin_user_report import build_user_dataroom_access_report
+from .admin_user_report import (
+    build_user_dataroom_access_report,
+    dataroom_access_csv_headers,
+    dataroom_access_csv_rows,
+)
 from .models import AppConfiguration, LoginActivity, Organization
 from .settings_registry import (DEFAULT_SETTINGS, coerce_to_typed_value,
                                 deserialize_db_value, serialize_typed_to_db_value)
@@ -424,6 +428,29 @@ class AdminUserViewSet(viewsets.ModelViewSet):
     def dataroom_access(self, request, pk=None):
         user = self.get_object()
         return Response(build_user_dataroom_access_report(user))
+
+    @extend_schema(
+        summary="Export user dataroom access report to CSV",
+        description="Exports one user's dataroom access report, including permission values, to a CSV file.",
+        responses={200: bytes},
+    )
+    @action(detail=True, methods=['get'], url_path='dataroom-access/export')
+    def dataroom_access_export(self, request, pk=None):
+        user = self.get_object()
+        report = build_user_dataroom_access_report(user)
+
+        buffer = io.StringIO()
+        buffer.write('\ufeff')
+        writer = csv.writer(buffer)
+        writer.writerow(dataroom_access_csv_headers())
+        for row in dataroom_access_csv_rows(user, report, format_bytes):
+            writer.writerow([csv_safe(value) for value in row])
+
+        safe_email = ''.join(ch if ch.isalnum() or ch in ('-', '_', '.') else '_' for ch in (user.email or 'user'))
+        filename = f"user_dataroom_access_{safe_email}_{datetime.now().strftime('%Y-%m-%d')}.csv"
+        response = HttpResponse(buffer.getvalue(), content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
     @action(detail=True, methods=['get'], url_path='datarooms')
     def datarooms(self, request, pk=None):
