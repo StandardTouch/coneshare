@@ -4,23 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { useSortedList } from '../hooks/useSortedList';
 import { useDebounce } from '../hooks/useDebounce';
 import { useItemSelection } from '../hooks/useItemSelection';
-import { ShareIcon, Star, ArrowLeft, ChevronDown, FolderUp, Plus, Loader2, AlertTriangle, Crown, Users, Sparkles, Cloud, Search } from 'lucide-react';
+import { ShareIcon, Star, ArrowLeft, ChevronDown, FolderUp, Plus, Loader2, AlertTriangle, Crown, Users, Sparkles, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatBytes } from '../lib/formatters';
-import { isDataroomOwner, isDataroomCollaborator, canShareDataroom, canRenameDataroom, canDeleteDataroom } from '../utils/formatters';
-import { selectionIncludesNonDeletableItems } from '../utils/dataroomDeletePermissions';
+import { isDataroomOwner, isDataroomCollaborator } from '../utils/formatters';
 import {
-  canAddContentToDataroom,
-  canCreateFolderInDataroom,
-  canShowDataroomDocumentsToolbar,
-  canShowDataroomUploadDropdown,
-  canUploadFilesToDataroom,
-  canUploadFolderToDataroom,
-  canUploadFromDriveToDataroom,
-  selectionIncludesNonModifiableItems,
-  scopeIncludesNonModifiableItems,
-} from '../utils/dataroomItemPermissions';
-import { getDataroom, addContentToDataroom, createDataroomFolder, moveDataroomContent, getDataroomFolderContents, getShareLinksForDataroom, deleteShareLink, getDataroomViewSessions, getDataroomStats, removeContentFromDataroom, updateDataroomFolder, updateDataroomDocument, updateDataroomBranding, reorderDataroomItems, deleteDataroom, ensureDataroomFolderPaths, uploadDataroomDocument, upgradeDataroomStorage, getDataroomBannerImages, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, importCloudFile, attachCloudImportToDataroom, searchDataroomContent } from '../services/api';
+  canActOnDataroomItem,
+  getDataroomPermissions,
+  hasDataroomPermission,
+} from '../utils/dataroomPermissions';
+import { getDataroom, addContentToDataroom, createDataroomFolder, moveDataroomContent, getDataroomFolderContents, getShareLinksForDataroom, deleteShareLink, getDataroomViewSessions, getDataroomStats, removeContentFromDataroom, updateDataroomFolder, updateDataroomDocument, updateDataroomBranding, reorderDataroomItems, deleteDataroom, ensureDataroomFolderPaths, uploadDataroomDocument, upgradeDataroomStorage, getDataroomBannerImages, searchDataroomContent } from '../services/api';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { useUpload } from '../contexts/UploadProvider';
 import { useUser } from '../contexts/UserProvider';
@@ -29,7 +22,6 @@ import { Button } from '../components/ui/Button';
 import { DocumentPlusIcon } from '../components/icons/DocumentPlusIcon';
 import { FolderPlusIcon } from '../components/icons/FolderPlusIcon';
 import { AddContentDialog } from '../components/dialogs/AddContentDialog';
-import { CloudImportDialog } from '../components/dialogs/CloudImportDialog';
 import { AddFolderDialog } from '../components/dialogs/AddFolderDialog';
 import { DataroomMoveItemsDialog } from '../components/dialogs/DataroomMoveItemsDialog';
 import { DataroomReorderItemsDialog } from '../components/dialogs/DataroomReorderItemsDialog';
@@ -42,6 +34,7 @@ import { Stats } from '../components/documents/Stats';
 import { LinksTable } from '../components/documents/LinksTable';
 import { ViewSessionsTable } from '../components/documents/ViewSessionsTable';
 import { ManagePermissionsDialog } from '../components/datarooms/ManagePermissionsDialog';
+import { FolderAccessDialog } from '../components/datarooms/FolderAccessDialog';
 import { CollaboratorsAvatarGroup } from '../components/datarooms/CollaboratorsAvatarGroup';
 import { TransferOwnershipDialog } from '../components/datarooms/TransferOwnershipDialog';
 import { DataroomBannerGalleryManager } from '../components/datarooms/DataroomBannerGalleryManager';
@@ -87,15 +80,11 @@ export function DataroomPage() {
   const navigate = useNavigate();
   const { setBreadcrumbData } = useBreadcrumb();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') || 'documents';
+  const requestedTab = searchParams.get('tab') || 'documents';
   const [dataroom, setDataroom] = useState(null);
   const [dataroomName, setDataroomName] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isAddContentOpen, setIsAddContentOpen] = useState(false);
-  const [cloudProviders, setCloudProviders] = useState([]);
-  const [cloudConnections, setCloudConnections] = useState([]);
-  const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
-  const [activeCloudImport, setActiveCloudImport] = useState(null);
   const [isAddFolderOpen, setIsAddFolderOpen] = useState(false);
   const [isMoveItemsOpen, setIsMoveItemsOpen] = useState(false);
   const [isReorderDialogOpen, setIsReorderDialogOpen] = useState(false);
@@ -121,6 +110,8 @@ export function DataroomPage() {
   const [isRemoveContentDialogOpen, setIsRemoveContentDialogOpen] = useState(false);
   const [itemToRename, setItemToRename] = useState(null);
   const [itemToRemove, setItemToRemove] = useState(null);
+  const [folderForAccess, setFolderForAccess] = useState(null);
+  const [folderNotFound, setFolderNotFound] = useState(false);
   const [isTransferOwnershipOpen, setIsTransferOwnershipOpen] = useState(false);
   const [showStarredOnly, setShowStarredOnly] = useState(false);
   const [brandingForm, setBrandingForm] = useState({
@@ -160,6 +151,22 @@ export function DataroomPage() {
   const folderInputRef = useRef(null);
   const { addUploads, updateUpload } = useUpload();
   const { user } = useUser();
+  const dataroomPermissions = getDataroomPermissions(dataroom, user);
+  const isOwnerUser = isDataroomOwner(dataroom, user);
+  const isTabAllowed = (tab) => {
+    if (!dataroom) return true;
+    if (tab === 'documents') return hasDataroomPermission(dataroomPermissions, 'documents_tab');
+    if (tab === 'links') return hasDataroomPermission(dataroomPermissions, 'links_tab');
+    if (tab === 'qna') return hasDataroomPermission(dataroomPermissions, 'qna_tab');
+    if (tab === 'settings') {
+      return isOwnerUser || hasDataroomPermission(dataroomPermissions, 'settings_tab');
+    }
+    return false;
+  };
+  const fallbackTab = ['documents', 'links', 'qna', 'settings'].find((tab) => isTabAllowed(tab)) || 'documents';
+  const activeTab = isTabAllowed(requestedTab) ? requestedTab : fallbackTab;
+  const canViewLinkAnalytics = Boolean(dataroom) && hasDataroomPermission(dataroomPermissions, 'view_link_analytics');
+  const canBrandNow = Boolean(dataroom) && hasDataroomPermission(dataroomPermissions, 'branding');
 
   const handleFileSelect = () => {
     fileInputRef.current.click();
@@ -169,57 +176,8 @@ export function DataroomPage() {
     folderInputRef.current.click();
   };
 
-  const handleCloudProviderClick = async (provider) => {
-    if (provider.is_connected) {
-      const connection = cloudConnections.find((item) => item.provider === provider.name);
-      if (!connection) {
-        toast.error(t('cloudImport.reconnectRequired'));
-        return;
-      }
-      setActiveCloudImport({ provider, connection });
-      setIsCloudImportOpen(true);
-      return;
-    }
-    try {
-      let response;
-      if (provider.name === 'dropbox') {
-        response = await getDropboxConnectUrl();
-      } else if (provider.name === 'google_drive') {
-        response = await getGoogleDriveConnectUrl();
-      } else if (provider.name === 'nextcloud') {
-        response = await getNextcloudConnectUrl();
-      } else {
-        toast.error(t('cloudImport.pickerFailed'));
-        return;
-      }
-      window.location.href = response.data.authorization_url;
-    } catch (error) {
-      console.error(`Failed to get ${provider.display_name} connect URL:`, error);
-    }
-  };
-
-  const handleCloudImport = async (connectionId, file) => {
-    const imported = await importCloudFile(connectionId, file);
-    const documentId = imported?.data?.id;
-    if (!documentId) return;
-    await attachCloudImportToDataroom(dataroomId, {
-      document_id: documentId,
-      destination_folder_id: currentFolderId || null,
-    });
-    toast.success(t('cloudImport.importStarted', { name: file.fileName }));
-  };
-
   const handleFileUploads = async (files) => {
     if (!files || files.length === 0) return;
-
-    const folderUpload = Array.from(files).some((file) => file.webkitRelativePath);
-    const uploadAllowed = folderUpload
-      ? canUploadFolderToDataroom({ dataroom, user, folderItem: currentDataroomFolder })
-      : canUploadFilesToDataroom({ dataroom, user, folderItem: currentDataroomFolder });
-    if (!uploadAllowed) {
-      toast.error(t('datarooms.uploadNotAllowed', { defaultValue: 'You cannot upload in this folder.' }));
-      return;
-    }
 
     if (!user) {
       toast.error("User information is still loading. Please wait a moment and try again.");
@@ -324,6 +282,7 @@ export function DataroomPage() {
     
   const fetchContent = useCallback(async () => {
     setIsLoading(true);
+    setFolderNotFound(false);
     try {
       if (currentFolderId) {
         // When viewing a subfolder, we need to fetch both the main dataroom
@@ -343,6 +302,17 @@ export function DataroomPage() {
         setItems(response.data.items || []);
       }
     } catch (error) {
+      if (currentFolderId && error.response?.status === 404) {
+        try {
+          const dataroomResponse = await getDataroom(dataroomId);
+          setDataroom(dataroomResponse.data);
+        } catch {
+          setDataroom(null);
+        }
+        setCurrentDataroomFolder(null);
+        setItems([]);
+        setFolderNotFound(true);
+      }
       // Error toast is handled by api interceptor, but might want to redirect on 404
     } finally {
       setIsLoading(false);
@@ -451,24 +421,30 @@ export function DataroomPage() {
   );
   const { selection, setSelection, setLastSelectedItem, handleItemSelect, handleClearSelection } = useItemSelection(allItems);
     
-  const mayShareDataroom = canShareDataroom(dataroom, user);
-
   useEffect(() => {
-    if (activeTab === 'qna' || (activeTab === 'links' && mayShareDataroom)) {
+    if ((activeTab === 'links' || activeTab === 'qna') && isTabAllowed(activeTab)) {
       fetchLinks();
     }
-  }, [activeTab, fetchLinks, mayShareDataroom]);
+  }, [activeTab, fetchLinks, dataroom?.id, user?.id]);
 
   useEffect(() => {
-    if (activeTab === 'links' && mayShareDataroom) {
+    if (activeTab === 'links' && canViewLinkAnalytics) {
       fetchViews();
       fetchStats();
     }
-  }, [activeTab, fetchViews, fetchStats, mayShareDataroom]);  
+  }, [activeTab, fetchViews, fetchStats, canViewLinkAnalytics]);  
 
   useEffect(() => {
     const shouldOpenCreateLink = searchParams.get('openCreateLink') === 'true';
-    if (!shouldOpenCreateLink || activeTab !== 'links' || !mayShareDataroom) {
+    if (!shouldOpenCreateLink || activeTab !== 'links' || !dataroom) {
+      return;
+    }
+    if (!isDataroomOwner(dataroom, user)) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('openCreateLink');
+        return next;
+      }, { replace: true });
       return;
     }
 
@@ -480,7 +456,7 @@ export function DataroomPage() {
       next.delete('openCreateLink');
       return next;
     }, { replace: true });
-  }, [activeTab, searchParams, setSearchParams, mayShareDataroom]);
+  }, [activeTab, searchParams, setSearchParams, dataroom, user]);
     
   useEffect(() => {
     // Reset selection when folder changes
@@ -515,6 +491,13 @@ export function DataroomPage() {
       return next;
     });
   }, [setSearchParams]);
+
+  useEffect(() => {
+    if (!dataroom) return;
+    if (requestedTab !== activeTab) {
+      updateSearchParam('tab', activeTab === 'documents' ? null : activeTab);
+    }
+  }, [dataroom, requestedTab, activeTab, updateSearchParam]);
 
   useEffect(() => {
     setCurrentFolderId(searchParams.get('folder'));
@@ -674,8 +657,10 @@ export function DataroomPage() {
       setIsDeleteDialogOpen(false);
       setLinkToDelete(null);
       fetchLinks();
-      fetchViews();
-      fetchStats();
+      if (canViewLinkAnalytics) {
+        fetchViews();
+        fetchStats();
+      }
     } catch (error) {
       // Error toast handled by interceptor
     }
@@ -690,13 +675,23 @@ export function DataroomPage() {
     } else {
       // Full refresh for create/edit from LinkSheet
       fetchLinks();
-      fetchViews();
-      fetchStats();
+      if (canViewLinkAnalytics) {
+        fetchViews();
+        fetchStats();
+      }
     }
-  }, [fetchLinks, fetchViews, fetchStats]);
+  }, [fetchLinks, fetchViews, fetchStats, canViewLinkAnalytics]);
     
     
   const handleMoveItems = async (destinationFolderId) => {
+    const selectedItems = allItems.filter((item) => (
+      item.type === 'folder'
+        ? selection.folders.includes(item.id)
+        : selection.documents.includes(item.id)
+    ));
+    if (!selectedItems.every((item) => canActOnDataroomItem(dataroomPermissions, 'move', item, user))) {
+      return;
+    }
     try {
       await moveDataroomContent(dataroomId, {
         dataroom_document_ids: selection.documents,
@@ -716,6 +711,14 @@ export function DataroomPage() {
   };
 
   const handleConfirmRemoveContent = async () => {
+    const selectedItems = allItems.filter((item) => (
+      item.type === 'folder'
+        ? selection.folders.includes(item.id)
+        : selection.documents.includes(item.id)
+    ));
+    if (!selectedItems.every((item) => canActOnDataroomItem(dataroomPermissions, 'remove', item, user))) {
+      return;
+    }
     try {
       await removeContentFromDataroom(dataroomId, {
         dataroom_document_ids: selection.documents,
@@ -801,6 +804,7 @@ export function DataroomPage() {
   };
 
   const handleSaveLogo = async () => {
+    if (!canBrandNow) return;
     setIsSavingLogo(true);
     try {
       const response = await updateDataroomBranding(dataroomId, {
@@ -820,6 +824,7 @@ export function DataroomPage() {
   };
 
   const handleLogoModeChange = async (newMode) => {
+    if (!canBrandNow) return;
     if (newMode === logoMode) return;
     setLogoMode(newMode);
     if (newMode !== 'dataroom') {
@@ -844,6 +849,7 @@ export function DataroomPage() {
   };
 
   const handleBannerModeChange = async (newMode) => {
+    if (!canBrandNow) return;
     if (newMode === bannerMode) return;
     const oldMode = bannerMode;
     setBannerMode(newMode);
@@ -864,6 +870,7 @@ export function DataroomPage() {
   };
 
   const handleSaveBanner = async () => {
+    if (!canBrandNow) return;
     setIsSavingBanner(true);
     try {
       const response = await updateDataroomBranding(dataroomId, {
@@ -883,6 +890,7 @@ export function DataroomPage() {
   };
 
   const handleSaveColors = async () => {
+    if (!canBrandNow) return;
     setIsSavingColors(true);
     try {
       const response = await updateDataroomBranding(dataroomId, {
@@ -980,10 +988,12 @@ export function DataroomPage() {
   };
 
   const handleBrandColorChange = (field, value) => {
+    if (!canBrandNow) return;
     setBrandingForm((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleApplyPreset = (preset) => {
+    if (!canBrandNow) return;
     setBrandingForm({
       brandPrimaryColor: preset.primary,
       brandSecondaryColor: preset.secondary,
@@ -1014,58 +1024,6 @@ export function DataroomPage() {
     }
   };
 
-  useEffect(() => {
-    const allowed = canUploadFromDriveToDataroom({
-      dataroom,
-      user,
-      folderItem: currentDataroomFolder,
-    });
-    if (!dataroom || !allowed) {
-      setCloudProviders((current) => (current.length === 0 ? current : []));
-      setCloudConnections((current) => (current.length === 0 ? current : []));
-      return undefined;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const [providersRes, connectionsRes] = await Promise.all([
-          getCloudProviders(),
-          getCloudConnections(),
-        ]);
-        if (cancelled) return;
-        setCloudProviders(providersRes?.data || []);
-        setCloudConnections(connectionsRes?.data || []);
-      } catch (error) {
-        if (!cancelled) {
-          setCloudProviders([]);
-          setCloudConnections([]);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [dataroom, user?.id, user?.role, currentDataroomFolder]);
-
-  useEffect(() => {
-    if (!dataroom) return;
-    const isOwner = isDataroomOwner(dataroom, user);
-    const canManage = isOwner || user?.role === 'admin';
-    const perms = dataroom.current_user_permissions ?? {};
-    const seeQna = perms.can_see_qna_tab ?? canManage;
-    const seeSettings = perms.can_see_settings_tab ?? canManage;
-    if (activeTab === 'qna' && !seeQna) {
-      updateSearchParam('tab', 'documents');
-      return;
-    }
-    if (activeTab === 'settings' && !seeSettings) {
-      updateSearchParam('tab', 'documents');
-      return;
-    }
-    if (activeTab === 'links' && !canShareDataroom(dataroom, user)) {
-      updateSearchParam('tab', 'documents');
-    }
-  }, [activeTab, dataroom, user, updateSearchParam]);
 
   if (isLoading && !dataroom) {
     return (
@@ -1110,46 +1068,49 @@ export function DataroomPage() {
     return <div className="p-6">{t('datarooms.noDataroomsFound')}</div>;
   }
 
+  if (folderNotFound) {
+    return (
+      <div className="p-6">
+        <p>{t('datarooms.folderNotFound')}</p>
+        <Button variant="outline" className="mt-4" onClick={() => navigate(`/datarooms/${dataroomId}`)}>
+          {t('datarooms.backToDataroom')}
+        </Button>
+      </div>
+    );
+  }
+
   const hasContent = documents.length > 0 || folders.length > 0;
   const isOwner = isDataroomOwner(dataroom, user);
   const isCollaborator = isDataroomCollaborator(dataroom, user);
   const isOrgAdmin = user?.role === 'admin';
   const canManage = isOwner || isOrgAdmin;
-  const roomPermissions = dataroom?.current_user_permissions ?? {};
-  const canSeeQnaTab = roomPermissions.can_see_qna_tab ?? canManage;
-  const canSeeSettingsTab = roomPermissions.can_see_settings_tab ?? canManage;
-  const canEditDataroom = roomPermissions.can_edit_dataroom ?? canManage;
-  const canRenameDataroomName = canRenameDataroom(dataroom, user);
-  const canDeleteRoom = canDeleteDataroom(dataroom, user);
-  const canManageCollaborators = canManage;
-
-  const uploadPermContext = { dataroom, user, folderItem: currentDataroomFolder };
-  const canUploadFiles = canUploadFilesToDataroom(uploadPermContext);
-  const canUploadFolder = canUploadFolderToDataroom(uploadPermContext);
-  const canUploadFromDrive = canUploadFromDriveToDataroom(uploadPermContext);
-  const canAddContent = canAddContentToDataroom(uploadPermContext);
-  const canCreateFolder = canCreateFolderInDataroom(uploadPermContext);
-  const canShowUploadDropdown = canShowDataroomUploadDropdown(uploadPermContext);
-  const canShowDocumentsToolbar = canShowDataroomDocumentsToolbar(uploadPermContext);
-  const bulkRemoveBlocked = selectionIncludesNonDeletableItems({
-    allItems,
-    selectedDocuments: selection.documents,
-    selectedFolders: selection.folders,
-    user,
-    dataroom,
-  });
-  const bulkModifyBlocked = selectionIncludesNonModifiableItems({
-    allItems,
-    selectedDocuments: selection.documents,
-    selectedFolders: selection.folders,
-    user,
-    dataroom,
-  });
-  const reorderBlocked = scopeIncludesNonModifiableItems({
-    allItems,
-    user,
-    dataroom,
-  });
+  const permissions = getDataroomPermissions(dataroom, user);
+  const canDocumentsTab = hasDataroomPermission(permissions, 'documents_tab');
+  const canLinksTab = hasDataroomPermission(permissions, 'links_tab');
+  const canQnaTab = hasDataroomPermission(permissions, 'qna_tab');
+  const canSettingsTab = isOwner || hasDataroomPermission(permissions, 'settings_tab');
+  const canCreateFolder = hasDataroomPermission(permissions, 'create_folder');
+  const canAddContent = hasDataroomPermission(permissions, 'add_content');
+  const canUpload = hasDataroomPermission(permissions, 'upload');
+  const canStar = hasDataroomPermission(permissions, 'star');
+  const canReorder = hasDataroomPermission(permissions, 'reorder');
+  const canMove = hasDataroomPermission(permissions, 'move');
+  const canRemove = hasDataroomPermission(permissions, 'remove');
+  const canCreateLink = hasDataroomPermission(permissions, 'create_link');
+  const canEditLink = hasDataroomPermission(permissions, 'edit_link');
+  const canDeleteLink = hasDataroomPermission(permissions, 'delete_link');
+  const canManageLinkPermissions = hasDataroomPermission(permissions, 'manage_link_permissions');
+  const canCopyPreviewLink = hasDataroomPermission(permissions, 'copy_preview_link');
+  const canBrand = hasDataroomPermission(permissions, 'branding');
+  const selectedItems = allItems.filter((item) => (
+    item.type === 'folder'
+      ? selection.folders.includes(item.id)
+      : selection.documents.includes(item.id)
+  ));
+  const canMoveSelection = canMove && selectedItems.every((item) => canActOnDataroomItem(permissions, 'move', item, user));
+  const canRemoveSelection = canRemove && selectedItems.every((item) => canActOnDataroomItem(permissions, 'remove', item, user));
+  const canStorage = hasDataroomPermission(permissions, 'storage');
+  const canDisplaySettings = hasDataroomPermission(permissions, 'display_settings');
 
   // Derived storage quota calculations with live preview support
   const currentQuotaMb = dataroom?.storage_quota_mb || 0;
@@ -1210,98 +1171,76 @@ export function DataroomPage() {
           <CollaboratorsAvatarGroup
             dataroom={dataroom}
             onCollaboratorsUpdated={fetchContent}
-            canManageCollaborators={canManageCollaborators}
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {activeTab === 'documents' && canShowDocumentsToolbar && (
+          {activeTab === 'documents' && canDocumentsTab && (
             <>
-              {canUploadFiles && (
-                <input
-                  type="file"
-                  multiple
-                  ref={fileInputRef}
-                  onChange={onFileChange}
-                  className="hidden"
-                />
-              )}
-              {canUploadFolder && (
-                <input
-                  type="file"
-                  ref={folderInputRef}
-                  onChange={onFolderChange}
-                  className="hidden"
-                  webkitdirectory=""
-                />
-              )}
+              <input
+                type="file"
+                multiple
+                ref={fileInputRef}
+                onChange={onFileChange}
+                className="hidden"
+              />
+              <input
+                type="file"
+                ref={folderInputRef}
+                onChange={onFolderChange}
+                className="hidden"
+                webkitdirectory=""
+              />
               {canCreateFolder && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={() => setIsAddFolderOpen(true)}
-                  title={t('documents.createFolder')}
-                >
-                  <FolderPlusIcon className="h-5 w-5" />
-                </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-10 w-10"
+                onClick={() => setIsAddFolderOpen(true)}
+                title={t('documents.createFolder')}
+              >
+                <FolderPlusIcon className="h-5 w-5" />
+              </Button>
               )}
               {canAddContent && (
-                <Button variant="outline" onClick={() => setIsAddContentOpen(true)} title={t('datarooms.addContent')} className="px-3">
-                  <Plus className="mr-2 h-4 w-4 shrink-0" />
-                  <span className="text-xs sm:text-base">{t('datarooms.addContent')}</span>
-                </Button>
+              <Button variant="outline" onClick={() => setIsAddContentOpen(true)} title={t('datarooms.addContent')} className="px-3">
+                <Plus className="mr-2 h-4 w-4 shrink-0" />
+                <span className="text-xs sm:text-base">{t('datarooms.addContent')}</span>
+              </Button>
               )}
-              {canShowUploadDropdown && (
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger asChild>
-                    <Button className="flex items-center gap-1 sm:gap-x-2 px-3">
-                      <span className="text-xs sm:text-base">{t('documents.upload')}</span>
-                      <ChevronDown className="h-4 w-4 shrink-0" />
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                      className="z-[9999] w-56 origin-top-right rounded-md bg-white py-1 shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none dark:bg-gray-800"
-                      sideOffset={8}
+              {canUpload && (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <Button className="flex items-center gap-1 sm:gap-x-2 px-3">
+                    <span className="text-xs sm:text-base">{t('documents.upload')}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    className="z-[9999] w-40 origin-top-right rounded-md bg-white py-1 shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none dark:bg-gray-800"
+                    sideOffset={8}
+                  >
+                    <DropdownMenu.Item
+                      onSelect={handleFileSelect}
+                      className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
                     >
-                      {canUploadFiles && (
-                        <DropdownMenu.Item
-                          onSelect={handleFileSelect}
-                          className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
-                        >
-                          <DocumentPlusIcon className="h-5 w-5" aria-hidden="true" />
-                          <span>{t('documents.files')}</span>
-                        </DropdownMenu.Item>
-                      )}
-                      {canUploadFolder && (
-                        <DropdownMenu.Item
-                          onSelect={handleFolderSelect}
-                          className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
-                        >
-                          <FolderPlusIcon className="h-5 w-5" aria-hidden="true" />
-                          <span>{t('documents.folder')}</span>
-                        </DropdownMenu.Item>
-                      )}
-                      {canUploadFromDrive && cloudProviders.length > 0 && (canUploadFiles || canUploadFolder) && (
-                        <DropdownMenu.Separator className="my-1 h-px bg-gray-200 dark:bg-gray-700" />
-                      )}
-                      {canUploadFromDrive && cloudProviders.map((provider) => (
-                        <DropdownMenu.Item
-                          key={provider.name}
-                          onSelect={() => handleCloudProviderClick(provider)}
-                          className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
-                        >
-                          <Cloud className="h-5 w-5" aria-hidden="true" />
-                          <span>{provider.display_name}</span>
-                        </DropdownMenu.Item>
-                      ))}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
+                      <DocumentPlusIcon className="h-5 w-5" aria-hidden="true" />
+                      <span>{t('documents.files')}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      onSelect={handleFolderSelect}
+                      className="flex w-full cursor-pointer items-center gap-x-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
+                    >
+                      <FolderPlusIcon className="h-5 w-5" aria-hidden="true" />
+                      <span>{t('documents.folder')}</span>
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
               )}
             </>
           )}
-          {activeTab === 'links' && mayShareDataroom && (
+          {activeTab === 'links' && canCreateLink && (
             <Button onClick={handleCreateLink}>
               <ShareIcon className="mr-2 h-4 w-4" />
               {t('links.createLink')}
@@ -1324,10 +1263,10 @@ export function DataroomPage() {
 
       <Tabs value={activeTab} onValueChange={(tab) => updateSearchParam('tab', tab)} className="mt-4">
         <TabsList>
-          <TabsTrigger value="documents">{t('datarooms.tabDocuments')}</TabsTrigger>
-          {mayShareDataroom && <TabsTrigger value="links">{t('datarooms.tabLinks')}</TabsTrigger>}
-          {canSeeQnaTab && <TabsTrigger value="qna">{t('datarooms.tabQna')}</TabsTrigger>}
-          {canSeeSettingsTab && <TabsTrigger value="settings">{t('datarooms.tabSettings')}</TabsTrigger>}
+          {canDocumentsTab && <TabsTrigger value="documents">{t('datarooms.tabDocuments')}</TabsTrigger>}
+          {canLinksTab && <TabsTrigger value="links">{t('datarooms.tabLinks')}</TabsTrigger>}
+          {canQnaTab && <TabsTrigger value="qna">{t('datarooms.tabQna')}</TabsTrigger>}
+          {canSettingsTab && <TabsTrigger value="settings">{t('datarooms.tabSettings')}</TabsTrigger>}
         </TabsList>
         <TabsContent value="documents" className="mt-6">
           <div className="mb-4">
@@ -1363,11 +1302,9 @@ export function DataroomPage() {
                 selectedDocumentsCount={selection.documents.length}
                 selectedFoldersCount={selection.folders.length}
                 onClearSelection={handleClearSelection}
-                onMove={() => setIsMoveItemsOpen(true)}
-                onDelete={handleRemoveContent}
+                onMove={canMoveSelection ? () => setIsMoveItemsOpen(true) : undefined}
+                onDelete={canRemoveSelection ? handleRemoveContent : undefined}
                 deleteText={t('common.remove')}
-                deleteDisabled={bulkRemoveBlocked}
-                moveDisabled={bulkModifyBlocked}
               />
             ) : (
               <div className="flex min-h-[48px] items-center">
@@ -1379,15 +1316,17 @@ export function DataroomPage() {
                   <Star className="mr-2 h-4 w-4" />
                   {t('documents.starred')}
                 </Button>
+                {canReorder && (
                 <Button
                   variant="ghost"
                   size="sm"
                   className="ml-2"
                   onClick={() => setIsReorderDialogOpen(true)}
-                  disabled={!hasContent || reorderBlocked || Boolean(contentQuery)}
+                  disabled={!hasContent || Boolean(contentQuery)}
                 >
                   {t('datarooms.reorderItems')}
                 </Button>
+                )}
               </div>
             )}
           </div>
@@ -1400,15 +1339,20 @@ export function DataroomPage() {
               showIndex={showFileIndex}
               onItemClick={handleItemClick}
               onItemSelect={handleItemSelect}
-              onFilesDrop={canUploadFiles ? handleFileUploads : undefined}
+              onFilesDrop={canUpload ? handleFileUploads : undefined}
               selectedDocuments={selection.documents}
               selectedFolders={selection.folders}
               onSort={handleSort}
               sortConfig={sortConfig}
               onRename={handleRenameItem}
               onDelete={handleRemoveItem}
+              canRenameItem={(item) => canActOnDataroomItem(permissions, 'rename', item, user)}
+              canRemoveItem={(item) => canActOnDataroomItem(permissions, 'remove', item, user)}
               deleteLabel={t('common.remove')}
-              onToggleStar={handleToggleStar}
+              onToggleStar={canStar ? handleToggleStar : undefined}
+              onFolderAccess={canManage ? (item) => {
+                if (item.type === 'folder') setFolderForAccess(item);
+              } : undefined}
               viewsTooltip={t('datarooms.viewsTooltip')}
               emptyState={
                 <div className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-muted bg-muted/20 p-12 text-center my-4">
@@ -1422,10 +1366,12 @@ export function DataroomPage() {
                       <p className="mt-2 text-sm text-muted-foreground max-w-sm mx-auto">
                         {t('datarooms.emptyStateNotice')}
                       </p>
-                      <Button className="mt-4" variant="outline" onClick={() => setIsAddContentOpen(true)} disabled={!canAddContent}>
+                      {canAddContent && (
+                      <Button className="mt-4" variant="outline" onClick={() => setIsAddContentOpen(true)}>
                         <DocumentPlusIcon className="mr-2 h-4 w-4" />
                         {t('datarooms.addContent')}
                       </Button>
+                      )}
                     </>
                   )}
                 </div>
@@ -1433,7 +1379,7 @@ export function DataroomPage() {
             />
         </TabsContent>
         <TabsContent value="links" className="mt-6 space-y-8">
-          <Stats stats={stats} loading={statsLoading} expectedColumns={4} />
+          {canViewLinkAnalytics && <Stats stats={stats} loading={statsLoading} expectedColumns={4} />}
           <LinksTable
             links={links}
             onEditLink={handleEditLink}
@@ -1441,7 +1387,12 @@ export function DataroomPage() {
             onManagePermissions={handleManagePermissions}
             onLinkUpdate={handleLinkUpdate}
             contextType="dataroom"
+            canCopyPreviewLink={canCopyPreviewLink}
+            canEditLink={canEditLink}
+            canDeleteLink={canDeleteLink}
+            canManageLinkPermissions={canManageLinkPermissions}
           />
+          {canViewLinkAnalytics && (
           <div className="mt-8">
             <ViewSessionsTable
               views={viewsData?.results || []}
@@ -1453,6 +1404,7 @@ export function DataroomPage() {
               contextType="dataroom"
             />
           </div>
+          )}
         </TabsContent>
         <TabsContent value="qna" className="mt-6">
           {!enableQna && (
@@ -1460,17 +1412,24 @@ export function DataroomPage() {
               {t('datarooms.qnaDisabledNotice')}
             </p>
           )}
-          <OwnerQnAManager dataroomId={dataroomId} shareLinks={links} />
+          <OwnerQnAManager
+            dataroomId={dataroomId}
+            shareLinks={links}
+            canStartThread={hasDataroomPermission(permissions, 'start_thread')}
+            canReply={hasDataroomPermission(permissions, 'reply_qna')}
+            canCloseReopen={hasDataroomPermission(permissions, 'close_reopen_thread')}
+          />
         </TabsContent>
         <TabsContent value="settings" className="mt-6">
           <section className="space-y-8">
-            {canRenameDataroomName && (
             <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t('datarooms.generalSettings')}</h3>
-                <Button size="sm" onClick={handleSaveGeneral} disabled={isSavingGeneral}>
-                  {isSavingGeneral ? t('common.saving') : t('common.save')}
-                </Button>
+                {isOwner && (
+                  <Button size="sm" onClick={handleSaveGeneral} disabled={isSavingGeneral}>
+                    {isSavingGeneral ? t('common.saving') : t('common.save')}
+                  </Button>
+                )}
               </div>
               <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">{t('datarooms.renameDataroomNotice')}</p>
               <div className="max-w-md">
@@ -1480,16 +1439,16 @@ export function DataroomPage() {
                   value={dataroomName}
                   onChange={(e) => setDataroomName(e.target.value)}
                   placeholder={t('datarooms.namePlaceholder')}
+                  disabled={!isOwner}
                 />
               </div>
             </div>
-            )}
 
             {/* Logo Settings Section */}
             <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t('datarooms.logoMode')}</h3>
-                {logoMode === 'dataroom' && (
+                {canBrand && logoMode === 'dataroom' && (
                   <Button size="sm" onClick={handleSaveLogo} disabled={isSavingLogo}>
                     {isSavingLogo && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
                     {isSavingLogo ? t('common.saving') : t('common.save')}
@@ -1511,7 +1470,8 @@ export function DataroomPage() {
                     <button
                       key={option.value}
                       type="button"
-                      onClick={() => handleLogoModeChange(option.value)}
+                      onClick={() => canBrand && handleLogoModeChange(option.value)}
+                      disabled={!canBrand}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-primary text-primary-foreground border-primary shadow-xs'
@@ -1534,7 +1494,9 @@ export function DataroomPage() {
                       type="file"
                       accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                       className="hidden"
+                      disabled={!canBrand}
                       onChange={(e) => {
+                        if (!canBrand) return;
                         const file = e.target.files?.[0] || null;
                         if (file) {
                           if (file.size > 2 * 1024 * 1024) {
@@ -1551,7 +1513,8 @@ export function DataroomPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => logoFileInputRef.current?.click()}
+                        disabled={!canBrand}
+                        onClick={() => canBrand && logoFileInputRef.current?.click()}
                       >
                         {brandLogoOverrideFile || (!removeBrandLogoOverride && dataroom?.brand_logo_override)
                           ? t('datarooms.replaceLogo')
@@ -1574,7 +1537,9 @@ export function DataroomPage() {
                           type="button"
                           variant="ghost"
                           size="sm"
+                          disabled={!canBrand}
                           onClick={() => {
+                            if (!canBrand) return;
                             setBrandLogoOverrideFile(null);
                             setRemoveBrandLogoOverride(true);
                           }}
@@ -1613,7 +1578,7 @@ export function DataroomPage() {
             <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t('datarooms.bannerMode')}</h3>
-                {bannerMode === 'single' && (
+                {canBrand && bannerMode === 'single' && (
                   <Button size="sm" onClick={handleSaveBanner} disabled={isSavingBanner}>
                     {isSavingBanner && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
                     {isSavingBanner ? t('common.saving') : t('common.save')}
@@ -1636,7 +1601,8 @@ export function DataroomPage() {
                     <button
                       key={option.value}
                       type="button"
-                      onClick={() => handleBannerModeChange(option.value)}
+                      onClick={() => canBrand && handleBannerModeChange(option.value)}
+                      disabled={!canBrand}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-primary text-primary-foreground border-primary shadow-xs'
@@ -1659,7 +1625,9 @@ export function DataroomPage() {
                       type="file"
                       accept="image/*"
                       className="hidden"
+                      disabled={!canBrand}
                       onChange={(e) => {
+                        if (!canBrand) return;
                         const file = e.target.files?.[0] || null;
                         setBrandingBannerFile(file);
                         if (file) setRemoveBrandingBanner(false);
@@ -1670,7 +1638,8 @@ export function DataroomPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => bannerFileInputRef.current?.click()}
+                        disabled={!canBrand}
+                        onClick={() => canBrand && bannerFileInputRef.current?.click()}
                       >
                         {t('datarooms.uploadBanner')}
                       </Button>
@@ -1687,7 +1656,9 @@ export function DataroomPage() {
                           type="button"
                           variant="ghost"
                           size="sm"
+                          disabled={!canBrand}
                           onClick={() => {
+                            if (!canBrand) return;
                             setBrandingBannerFile(null);
                             setRemoveBrandingBanner(true);
                           }}
@@ -1726,7 +1697,7 @@ export function DataroomPage() {
                     dataroomId={dataroomId}
                     images={galleryImages}
                     onImagesChange={fetchGalleryImages}
-                    canManage={canManage}
+                    canManage={canBrand}
                   />
                 </div>
               )}
@@ -1743,9 +1714,11 @@ export function DataroomPage() {
             <div className="pb-6 border-b border-gray-200 dark:border-gray-800">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t('datarooms.brandCustomization')}</h3>
+                {canBrand && (
                 <Button size="sm" onClick={handleSaveColors} disabled={isSavingColors}>
                   {isSavingColors ? t('common.saving') : t('common.save')}
                 </Button>
+                )}
               </div>
               <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
                 {t('datarooms.brandColorsNotice')}
@@ -1758,6 +1731,7 @@ export function DataroomPage() {
                       key={preset.name}
                       type="button"
                       className="flex items-center gap-2 rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-700"
+                      disabled={!canBrand}
                       onClick={() => handleApplyPreset(preset)}
                       title={`Apply ${preset.name}`}
                     >
@@ -1778,12 +1752,14 @@ export function DataroomPage() {
                     type="color"
                     className="mb-2 h-10 p-1"
                     value={brandingForm.brandPrimaryColor || '#111827'}
+                    disabled={!canBrand}
                     onChange={(e) => handleBrandColorChange('brandPrimaryColor', e.target.value)}
                   />
                   <Input
                     id="brand-primary"
                     placeholder="#112233"
                     value={brandingForm.brandPrimaryColor}
+                    disabled={!canBrand}
                     onChange={(e) => handleBrandColorChange('brandPrimaryColor', e.target.value)}
                   />
                 </div>
@@ -1794,12 +1770,14 @@ export function DataroomPage() {
                     type="color"
                     className="mb-2 h-10 p-1"
                     value={brandingForm.brandSecondaryColor || '#4b5563'}
+                    disabled={!canBrand}
                     onChange={(e) => handleBrandColorChange('brandSecondaryColor', e.target.value)}
                   />
                   <Input
                     id="brand-secondary"
                     placeholder="#445566"
                     value={brandingForm.brandSecondaryColor}
+                    disabled={!canBrand}
                     onChange={(e) => handleBrandColorChange('brandSecondaryColor', e.target.value)}
                   />
                 </div>
@@ -1810,12 +1788,14 @@ export function DataroomPage() {
                     type="color"
                     className="mb-2 h-10 p-1"
                     value={brandingForm.brandAccentColor || '#1f2937'}
+                    disabled={!canBrand}
                     onChange={(e) => handleBrandColorChange('brandAccentColor', e.target.value)}
                   />
                   <Input
                     id="brand-accent"
                     placeholder="#778899AA"
                     value={brandingForm.brandAccentColor}
+                    disabled={!canBrand}
                     onChange={(e) => handleBrandColorChange('brandAccentColor', e.target.value)}
                   />
                 </div>
@@ -1863,7 +1843,7 @@ export function DataroomPage() {
                         {t('datarooms.legacyStorageNotice')}
                       </p>
                     </div>
-                    {canEditDataroom && (
+                    {canStorage && (
                       <Button
                         size="sm"
                         onClick={() => setIsUpgradeStorageDialogOpen(true)}
@@ -1953,7 +1933,7 @@ export function DataroomPage() {
                 </div>
 
                 {/* Quota Management Control & Quick Presets (Owner & Admin only) */}
-                {canEditDataroom && (
+                {canStorage && (
                   <div className="pt-4 border-t border-border/60 space-y-4">
                     {/* Quick Presets */}
                     <div className="space-y-1.5">
@@ -2045,7 +2025,7 @@ export function DataroomPage() {
                   <p className="text-sm font-medium">{t('datarooms.showFileIndex')}</p>
                   <p className="text-xs text-gray-500 dark:text-gray-400">{t('datarooms.showFileIndexHelp')}</p>
                 </div>
-                <Switch checked={showFileIndex} onCheckedChange={handleToggleShowFileIndex} />
+                <Switch checked={showFileIndex} onCheckedChange={handleToggleShowFileIndex} disabled={!canDisplaySettings} />
               </div>
               <div className="mt-3 flex items-center justify-between rounded border border-gray-200 p-3 dark:border-gray-700">
                 <div>
@@ -2055,54 +2035,54 @@ export function DataroomPage() {
                 <Switch
                   checked={enableQna}
                   onCheckedChange={handleToggleEnableQna}
-                  disabled={isSavingEnableQna}
+                  disabled={isSavingEnableQna || !canDisplaySettings}
                   aria-label={t('datarooms.enableQna')}
                 />
               </div>
             </div>
 
-            {(canManage || canDeleteRoom) && (
+            {isOwner && (
               <div className="rounded-lg border border-red-200 bg-red-50/60 p-5 dark:border-red-900/60 dark:bg-red-950/20 space-y-4">
                 <h3 className="text-sm font-semibold text-red-800 dark:text-red-300">{t('datarooms.dangerZone')}</h3>
 
-                {canManage && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-200/80 dark:border-red-900/40">
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-red-900 dark:text-red-200">{t('datarooms.transferOwnership')}</p>
-                    <p className="text-xs text-red-700/80 dark:text-red-300/80">
-                      {t('datarooms.transferOwnershipDangerNotice')}
-                    </p>
+                {isOwner && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-200/80 dark:border-red-900/40">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium text-red-900 dark:text-red-200">{t('datarooms.transferOwnership')}</p>
+                      <p className="text-xs text-red-700/80 dark:text-red-300/80">
+                        {t('datarooms.transferOwnershipDangerNotice')}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => setIsTransferOwnershipOpen(true)}
+                    >
+                      {t('datarooms.transferOwnership')}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => setIsTransferOwnershipOpen(true)}
-                  >
-                    {t('datarooms.transferOwnership')}
-                  </Button>
-                </div>
                 )}
 
-                {canDeleteRoom && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-200/80 dark:border-red-900/40">
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-red-900 dark:text-red-200">{t('datarooms.deleteDataroomTitle')}</p>
-                    <p className="text-xs text-red-700/80 dark:text-red-300/80">
-                      {t('datarooms.deleteDataroomNotice')}
-                    </p>
+                {isOwner && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-200/80 dark:border-red-900/40">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium text-red-900 dark:text-red-200">{t('datarooms.deleteDataroomTitle')}</p>
+                      <p className="text-xs text-red-700/80 dark:text-red-300/80">
+                        {t('datarooms.deleteDataroomNotice')}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={handleOpenDeleteDataroomDialog}
+                    >
+                      {t('datarooms.deleteDataroomTitle')}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={handleOpenDeleteDataroomDialog}
-                  >
-                    {t('datarooms.deleteDataroomTitle')}
-                  </Button>
-                </div>
                 )}
               </div>
             )}
@@ -2148,16 +2128,6 @@ export function DataroomPage() {
         onOpenChange={setIsAddContentOpen}
         onConfirm={handleAddContent}
       />
-      {isCloudImportOpen && (
-        <CloudImportDialog
-          isOpen={isCloudImportOpen}
-          onOpenChange={setIsCloudImportOpen}
-          provider={activeCloudImport?.provider}
-          connection={activeCloudImport?.connection}
-          onImport={handleCloudImport}
-          onImportSuccess={fetchContent}
-        />
-      )}
       <AddFolderDialog
         isOpen={isAddFolderOpen}
         onOpenChange={setIsAddFolderOpen}
@@ -2196,6 +2166,12 @@ export function DataroomPage() {
           context="dataroom"
         />
       )}
+      <FolderAccessDialog
+        isOpen={!!folderForAccess}
+        onOpenChange={(isOpen) => !isOpen && setFolderForAccess(null)}
+        dataroomId={dataroomId}
+        folder={folderForAccess}
+      />
       <ConfirmationDialog
         isOpen={!!itemToRemove}
         onOpenChange={(isOpen) => !isOpen && setItemToRemove(null)}

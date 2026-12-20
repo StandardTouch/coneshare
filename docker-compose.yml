@@ -24,9 +24,30 @@ services:
       - "8000:8000"
     restart: unless-stopped
     depends_on:
-      - redis
-      - core
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      core:
+        condition: service_started
     env_file: .env
+
+  db:
+    image: postgres:14-bullseye
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-coneshare}
+      POSTGRES_USER: ${POSTGRES_USER:-coneshare}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-coneshare}
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-coneshare} -d ${POSTGRES_DB:-coneshare}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -42,9 +63,14 @@ services:
       - ./backend:/app
     restart: unless-stopped
     depends_on:
-      - backend
-      - redis
-      - core
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      redis:
+        condition: service_started
+      core:
+        condition: service_started
     env_file: .env
 
   video_worker:
@@ -54,9 +80,14 @@ services:
       - ./backend:/app
     restart: unless-stopped
     depends_on:
-      - backend
-      - redis
-      - core
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      redis:
+        condition: service_started
+      core:
+        condition: service_started
     env_file: .env
 
   celery_beat:
@@ -66,8 +97,12 @@ services:
       - ./backend:/app
     restart: unless-stopped
     depends_on:
-      - backend
-      - redis
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      redis:
+        condition: service_started
     env_file: .env
 
   frontend:
@@ -133,3 +168,4 @@ services:
 
 volumes:
   redis_data:
+  postgres_data:

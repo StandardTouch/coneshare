@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, HardDrive, Link as LinkIcon, FolderOpen, Calendar, Mail, ShieldAlert, RefreshCw, Key, Send } from 'lucide-react';
+import { ExternalLink, HardDrive, Link as LinkIcon, FolderOpen, Calendar, Mail, ShieldAlert, RefreshCw, Key, Send, ChevronDown, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 
 import * as api from '../services/api';
 import { AdminNav } from '../components/admin/AdminNav';
 import { ResetPasswordDialog } from '../components/admin/ResetPasswordDialog';
+import { PermissionGroupPreview } from '../components/datarooms/PermissionGroupPreview';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/Card';
@@ -14,14 +15,16 @@ import { Progress } from '../components/ui/Progress';
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '../components/ui/Table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/Tooltip';
 import { formatBytes } from '../lib/formatters';
-import { displayRoleName } from '../lib/adminOrgRoles';
+import { displayRoleName } from '../lib/adminRoleLabels';
+import { formatPermissionValue } from '../utils/dataroomPermissions';
 
 export function AdminUserDetailPage() {
   const { t } = useTranslation();
   const { userId } = useParams();
   const [user, setUser] = useState(null);
   const [links, setLinks] = useState([]);
-  const [datarooms, setDatarooms] = useState([]);
+  const [dataroomAccess, setDataroomAccess] = useState({ results: [], owned_count: 0, joined_count: 0, uploaded_file_count: 0, uploaded_bytes: 0 });
+  const [expandedRoomId, setExpandedRoomId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRecalculating, setIsRecalculating] = useState(false);
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
@@ -59,15 +62,21 @@ export function AdminUserDetailPage() {
     const fetchData = async () => {
       setIsLoading(true);
       try {
-        const [userRes, linksRes, dataroomsRes, settingsRes] = await Promise.all([
+        const [userRes, linksRes, accessRes, settingsRes] = await Promise.all([
           api.getAdminUserDetails(userId),
           api.getAdminUserShareLinks(userId),
-          api.getAdminUserDatarooms(userId),
+          api.getAdminUserDataroomAccess(userId),
           api.getAdminSettings(),
         ]);
         setUser(userRes.data);
         setLinks(linksRes.data.results || []);
-        setDatarooms(dataroomsRes.data.results || []);
+        setDataroomAccess({
+          results: accessRes.data.results || [],
+          owned_count: accessRes.data.owned_count || 0,
+          joined_count: accessRes.data.joined_count || 0,
+          uploaded_file_count: accessRes.data.uploaded_file_count || 0,
+          uploaded_bytes: accessRes.data.uploaded_bytes || 0,
+        });
         const settingsList = Array.isArray(settingsRes.data) ? settingsRes.data : [];
         const inviteRow = settingsList.find((item) => item.key === 'USER_INVITE_EMAIL_ENABLED');
         setInviteEmailEnabled(Boolean(inviteRow?.value));
@@ -301,9 +310,29 @@ export function AdminUserDetailPage() {
               <div className="flex items-center justify-between border-b pb-2">
                 <span className="text-sm text-muted-foreground flex items-center gap-1.5">
                   <FolderOpen className="h-4 w-4 text-muted-foreground" />
-                  {t('nav.datarooms')}
+                  {t('admin.ownedRooms')}
                 </span>
-                <span className="text-xl font-bold text-foreground">{user.total_datarooms || 0}</span>
+                <span className="text-xl font-bold text-foreground">{dataroomAccess.owned_count || 0}</span>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-sm text-muted-foreground">{t('admin.joinedRooms')}</span>
+                <span className="text-xl font-bold text-foreground">{dataroomAccess.joined_count || 0}</span>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-sm text-muted-foreground">{t('admin.dataroomUploads')}</span>
+                <span className="text-sm font-bold text-foreground">
+                  {dataroomAccess.uploaded_file_count || 0} · {formatBytes(dataroomAccess.uploaded_bytes || 0)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-sm text-muted-foreground">{t('admin.personalFiles')}</span>
+                <span className="text-xl font-bold text-foreground">{user.personal_document_count || 0}</span>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-sm text-muted-foreground">{t('admin.lastLogin')}</span>
+                <span className="text-sm font-semibold text-foreground">
+                  {user.last_login_at ? new Date(user.last_login_at).toLocaleString() : t('admin.neverLoggedIn')}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground flex items-center gap-1.5">
@@ -373,40 +402,94 @@ export function AdminUserDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Datarooms Card */}
+      {/* Dataroom access report */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-xl font-bold">{t('admin.dataroomsCount', { count: user.total_datarooms || 0 })}</CardTitle>
-          <CardDescription>{t('admin.userDataroomsDesc')}</CardDescription>
+          <CardTitle className="text-xl font-bold">{t('admin.dataroomAccessCount', { count: dataroomAccess.results.length })}</CardTitle>
+          <CardDescription>{t('admin.dataroomAccessDesc')}</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="px-6">{t('analytics.name')}</TableHead>
-                <TableHead>{t('analytics.created')}</TableHead>
-                <TableHead className="px-6">{t('common.updated')}</TableHead>
+                <TableHead>{t('admin.accessRole')}</TableHead>
+                <TableHead>{t('admin.permissionGroup')}</TableHead>
+                <TableHead>{t('admin.filesUploaded')}</TableHead>
+                <TableHead>{t('admin.uploadSize')}</TableHead>
+                <TableHead>{t('admin.folderAccess')}</TableHead>
+                <TableHead>{t('admin.joinedOn')}</TableHead>
+                <TableHead className="px-6"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {datarooms.length === 0 ? (
+              {dataroomAccess.results.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan="3" className="h-24 text-center text-muted-foreground px-6">
-                    {t('admin.noDataroomsFound')}
+                  <TableCell colSpan="8" className="h-24 text-center text-muted-foreground px-6">
+                    {t('admin.noDataroomAccessFound')}
                   </TableCell>
                 </TableRow>
               ) : (
-                datarooms.map((room) => (
-                  <TableRow key={room.id}>
-                    <TableCell className="font-medium px-6">{room.name}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {new Date(room.created_at).toLocaleDateString()}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground px-6">
-                      {new Date(room.updated_at).toLocaleDateString()}
-                    </TableCell>
-                  </TableRow>
-                ))
+                dataroomAccess.results.map((room) => {
+                  const isExpanded = expandedRoomId === room.id;
+                  const folderAccess = room.folder_access || {};
+                  const folderLabel = folderAccess.mode === 'restricted'
+                    ? t('admin.restrictedFoldersAllowed', {
+                      allowed: folderAccess.allowed_restricted_folder_count || 0,
+                      total: folderAccess.restricted_folder_count || 0,
+                    })
+                    : t('admin.allFolders');
+                  return (
+                    <Fragment key={room.id}>
+                      <TableRow>
+                        <TableCell className="font-medium px-6">
+                          <Link to={`/datarooms/${room.id}`} className="hover:underline">
+                            {room.name}
+                          </Link>
+                        </TableCell>
+                        <TableCell>
+                          {room.access_role === 'owner' ? t('admin.ownerAccess') : t('admin.collaboratorAccess')}
+                        </TableCell>
+                        <TableCell>{room.permission_group?.name || '—'}</TableCell>
+                        <TableCell>{room.uploaded_file_count || 0}</TableCell>
+                        <TableCell>{formatBytes(room.uploaded_bytes || 0)}</TableCell>
+                        <TableCell>{folderLabel}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {room.joined_at ? new Date(room.joined_at).toLocaleDateString() : '—'}
+                        </TableCell>
+                        <TableCell className="px-6 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setExpandedRoomId(isExpanded ? null : room.id)}
+                          >
+                            {isExpanded ? <ChevronDown className="h-4 w-4 mr-1" /> : <ChevronRight className="h-4 w-4 mr-1" />}
+                            {isExpanded ? t('admin.hidePermissions') : t('admin.viewPermissions')}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                      {isExpanded && (
+                        <TableRow>
+                          <TableCell colSpan="8" className="bg-muted/20 px-6 py-4">
+                            <div className="mb-3 flex flex-wrap gap-2 text-xs">
+                              {['upload', 'create_link', 'rename', 'remove'].map((key) => (
+                                <span key={key} className="rounded-full border px-2 py-0.5">
+                                  {key}: {formatPermissionValue(room.permissions?.[key])}
+                                </span>
+                              ))}
+                            </div>
+                            <PermissionGroupPreview
+                              group={{
+                                permissions: room.permissions,
+                                permission_groups: room.permission_groups,
+                              }}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  );
+                })
               )}
             </TableBody>
           </Table>

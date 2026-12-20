@@ -377,7 +377,7 @@ def remove_dataroom_content(dataroom: Dataroom, dataroom_doc_ids: list = None, d
                 .exclude(id__in=ddoc_ids_to_remove)
                 .exists()
             )
-            if not other_references_exist:
+            if not other_references_exist and not doc.signature_requests.exists():
                 backing_docs_to_delete.append(doc)
 
     # 4. Perform deletion

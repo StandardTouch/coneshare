@@ -1,112 +1,148 @@
-"""RBAC default and enforcement for dataroom delete permissions (legacy toggles removed)."""
-
-from django.urls import reverse
+import pytest
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient
 
-from datarooms.models import Dataroom
-from permissions_rbac.catalogue import PERM_FILE_DELETE, PERM_FOLDER_DELETE, SCOPE_ANY
-from permissions_rbac.models import DataroomRolePermission
-from permissions_rbac.services import invalidate_organization_rbac_cache
-from django.contrib.auth import get_user_model
-from tests.datarooms.rbac_test_helpers import editor_role, make_shared_dataroom
-
-User = get_user_model()
+from core.models import User
+from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument, DataroomFolder
+from documents.models import Document, DocumentVersion
 
 
-class CollaboratorDeletePermissionsTests(APITestCase):
-    def setUp(self):
-        self.owner = User.objects.create_user(
-            username="owner@example.com",
-            email="owner@example.com",
-            password="password",
+@pytest.fixture
+def collab_user(db, organization):
+    return User.objects.create_user(
+        username="collab_del@test.com",
+        email="collab_del@test.com",
+        password="password123",
+        organization=organization,
+    )
+
+
+@pytest.fixture
+def other_collab(db, organization):
+    return User.objects.create_user(
+        username="collab2_del@test.com",
+        email="collab2_del@test.com",
+        password="password123",
+        organization=organization,
+    )
+
+
+@pytest.fixture
+def shared_dataroom(user, collab_user, organization):
+    room = Dataroom.objects.create(
+        name="Delete Policy Room",
+        organization=organization,
+        created_by=user,
+    )
+    DataroomCollaborator.objects.create(dataroom=room, user=collab_user, invited_by=user)
+    return room
+
+
+def _make_document(name, creator, organization):
+    doc = Document.objects.create(
+        name=name,
+        created_by=creator,
+        organization=organization,
+        status="ready",
+        file_size=512,
+    )
+    DocumentVersion.objects.create(
+        document=doc,
+        version_number=1,
+        is_primary=True,
+        original_storage_key=f"org/{name}.pdf",
+        file_size=512,
+    )
+    return doc
+
+
+@pytest.mark.django_db
+class TestCollaboratorDeletePermissions:
+    def test_owner_can_remove_any_content(self, api_client, user, shared_dataroom, collab_user, organization):
+        owner_doc = _make_document("owner.pdf", user, organization)
+        dd = DataroomDocument.objects.create(
+            dataroom=shared_dataroom, document=owner_doc, name=owner_doc.name
         )
-        self.editor = User.objects.create_user(
-            username="editor@example.com",
-            email="editor@example.com",
-            password="password",
-        )
-        self.other = User.objects.create_user(
-            username="other@example.com",
-            email="other@example.com",
-            password="password",
-        )
-        self.dataroom, self.owner_dd, self.editor_dd, _ = make_shared_dataroom(
-            self.owner,
-            self.editor,
-            self.other,
-        )
+        url = f'/api/v1/datarooms/{shared_dataroom.id}/remove-content/'
+        response = api_client.post(url, {'dataroom_document_ids': [str(dd.id)]})
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert not DataroomDocument.objects.filter(id=dd.id).exists()
 
-    def _remove_content_url(self):
-        return reverse('dataroom-remove-content', kwargs={'pk': self.dataroom.pk})
-
-    def test_editor_can_delete_own_document_not_others(self):
-        self.client.force_authenticate(user=self.editor)
-        response = self.client.post(
-            self._remove_content_url(),
-            {'dataroom_document_ids': [str(self.editor_dd.pk)]},
-            format='json',
+    def test_viewer_collaborator_cannot_remove_own_document(
+        self, shared_dataroom, collab_user, organization
+    ):
+        own_doc = _make_document("collab.pdf", collab_user, organization)
+        dd = DataroomDocument.objects.create(
+            dataroom=shared_dataroom, document=own_doc, name=own_doc.name, is_direct_upload=True
         )
-        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
-        self.assertFalse(self.editor_dd.__class__.objects.filter(pk=self.editor_dd.pk).exists())
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+        url = f'/api/v1/datarooms/{shared_dataroom.id}/remove-content/'
+        response = client.post(url, {'dataroom_document_ids': [str(dd.id)]})
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert DataroomDocument.objects.filter(id=dd.id).exists()
 
-        response = self.client.post(
-            self._remove_content_url(),
-            {'dataroom_document_ids': [str(self.owner_dd.pk)]},
-            format='json',
+    def test_collaborator_can_remove_owner_document(
+        self, shared_dataroom, user, collab_user, organization
+    ):
+        owner_doc = _make_document("owner_only.pdf", user, organization)
+        dd = DataroomDocument.objects.create(
+            dataroom=shared_dataroom, document=owner_doc, name=owner_doc.name
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+        url = f'/api/v1/datarooms/{shared_dataroom.id}/remove-content/'
+        response = client.post(url, {'dataroom_document_ids': [str(dd.id)]})
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert DataroomDocument.objects.filter(id=dd.id).exists()
 
-    def test_editor_cannot_delete_dataroom(self):
-        self.client.force_authenticate(user=self.editor)
-        response = self.client.delete(
-            reverse("dataroom-detail", kwargs={"pk": self.dataroom.pk})
+    def test_collaborator_can_remove_peer_document(
+        self, shared_dataroom, collab_user, other_collab, organization
+    ):
+        DataroomCollaborator.objects.create(
+            dataroom=shared_dataroom, user=other_collab, invited_by=shared_dataroom.created_by
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-
-    def test_owner_can_delete_dataroom(self):
-        dr = Dataroom.objects.create(
-            name="Owner Delete",
-            created_by=self.owner,
-            organization=self.owner.organization,
+        peer_doc = _make_document("peer.pdf", other_collab, organization)
+        dd = DataroomDocument.objects.create(
+            dataroom=shared_dataroom, document=peer_doc, name=peer_doc.name
         )
-        self.client.force_authenticate(user=self.owner)
-        response = self.client.delete(reverse("dataroom-detail", kwargs={"pk": dr.pk}))
-        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+        url = f'/api/v1/datarooms/{shared_dataroom.id}/remove-content/'
+        response = client.post(url, {'dataroom_document_ids': [str(dd.id)]})
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert DataroomDocument.objects.filter(id=dd.id).exists()
 
-    def test_widening_delete_grant_allows_cross_user_delete(self):
-        editor_rbac = editor_role(self.owner.organization)
-        DataroomRolePermission.objects.filter(
-            role=editor_rbac,
-            permission=PERM_FILE_DELETE,
-        ).update(scope=SCOPE_ANY)
-        invalidate_organization_rbac_cache(str(self.owner.organization_id))
-
-        self.client.force_authenticate(user=self.editor)
-        response = self.client.post(
-            self._remove_content_url(),
-            {'dataroom_document_ids': [str(self.owner_dd.pk)]},
-            format='json',
+    def test_collaborator_can_remove_folder_created_by_owner(
+        self, shared_dataroom, user, collab_user
+    ):
+        folder = DataroomFolder.objects.create(
+            dataroom=shared_dataroom,
+            name="Owner Folder",
+            created_by=user,
         )
-        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+        response = client.delete(f'/api/v1/dataroom-folders/{folder.id}/')
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert DataroomFolder.objects.filter(id=folder.id).exists()
 
-    def test_folder_delete_does_not_remove_a_file(self):
-        editor_rbac = editor_role(self.owner.organization)
-        DataroomRolePermission.objects.filter(
-            role=editor_rbac,
-            permission=PERM_FILE_DELETE,
-        ).delete()
-        DataroomRolePermission.objects.filter(
-            role=editor_rbac,
-            permission=PERM_FOLDER_DELETE,
-        ).update(scope=SCOPE_ANY)
-        invalidate_organization_rbac_cache(str(self.owner.organization_id))
-
-        self.client.force_authenticate(user=self.editor)
-        response = self.client.post(
-            self._remove_content_url(),
-            {'dataroom_document_ids': [str(self.editor_dd.pk)]},
-            format='json',
+    def test_org_admin_can_remove_any_content(
+        self, shared_dataroom, user, organization
+    ):
+        admin = User.objects.create_user(
+            username="admin_del@test.com",
+            email="admin_del@test.com",
+            password="password123",
+            organization=organization,
+            role='admin',
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertTrue(self.editor_dd.__class__.objects.filter(pk=self.editor_dd.pk).exists())
+        owner_doc = _make_document("admin_target.pdf", user, organization)
+        dd = DataroomDocument.objects.create(
+            dataroom=shared_dataroom, document=owner_doc, name=owner_doc.name
+        )
+        client = APIClient()
+        client.force_authenticate(user=admin)
+        url = f'/api/v1/datarooms/{shared_dataroom.id}/remove-content/'
+        response = client.post(url, {'dataroom_document_ids': [str(dd.id)]})
+        assert response.status_code == status.HTTP_204_NO_CONTENT

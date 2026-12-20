@@ -37,15 +37,26 @@ function formatDuration(seconds) {
   return `${minutes}m ${remainingSeconds}s`;
 }
 
-function CopyableLink({ slug, isExpired, expires_at }) {
+function CopyableLink({ slug, isExpired, expires_at, canCopy = true }) {
   const { t } = useTranslation();
   const url = `${window.location.origin}/view/${slug}`;
   const displayUrl = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
   const handleCopy = () => {
-    if (isExpired) return;
+    if (isExpired || !canCopy) return;
     copyTextToClipboard(url, t('links.copiedToClipboard'), t('links.copyFailed'));
   };
+
+  if (!canCopy) {
+    return (
+      <div
+        className="w-full max-w-[220px] rounded px-1 py-0.5 text-left text-sm text-gray-600"
+        title={url}
+      >
+        <span className="block truncate">{displayUrl}</span>
+      </div>
+    );
+  }
 
   if (isExpired) {
     const formattedDate = new Date(expires_at).toLocaleDateString();
@@ -96,9 +107,17 @@ export function LinksTable({
   onManagePermissions,
   isDashboardWidget,
   contextType = 'document',
+  canManageLinks = true,
+  canCopyPreviewLink = true,
+  canEditLink,
+  canDeleteLink,
+  canManageLinkPermissions,
 }) {
   const { t } = useTranslation();
   const [expandedRowId, setExpandedRowId] = useState(null);
+  const allowEdit = canEditLink ?? canManageLinks;
+  const allowDelete = canDeleteLink ?? canManageLinks;
+  const allowManagePermissions = canManageLinkPermissions ?? canManageLinks;
 
   const handleStatusChange = async (link, newStatus) => {
     try {
@@ -202,6 +221,7 @@ export function LinksTable({
                         slug={link.slug}
                         isExpired={isExpired}
                         expires_at={link.expires_at}
+                        canCopy={canCopyPreviewLink}
                       />
                     </TableCell>
                     {isDashboardWidget && (
@@ -237,7 +257,10 @@ export function LinksTable({
                         : '—'}
                     </TableCell>
                     <TableCell className="w-28 whitespace-nowrap">
-                      <LinkSettingsSummary link={link} onClick={() => onEditLink(link)} />
+                      <LinkSettingsSummary
+                        link={link}
+                        onClick={allowEdit ? () => onEditLink(link) : undefined}
+                      />
                     </TableCell>
                     {!isDashboardWidget && (
                       <>
@@ -246,9 +269,10 @@ export function LinksTable({
                             <TooltipTrigger asChild>
                               {/* Wrap Switch in a span to resolve event conflicts with TooltipTrigger */}
                               <span className="inline-flex align-middle">
-                                <Switch
+                                  <Switch
                                   checked={link.is_active}
                                   onCheckedChange={(checked) => handleStatusChange(link, checked)}
+                                  disabled={!allowEdit}
                                   aria-label="Toggle link status"
                                 />
                               </span>
@@ -261,11 +285,16 @@ export function LinksTable({
                         <TableCell className="w-20 text-right whitespace-nowrap">
                           <LinkActionsDropdown
                             link={link}
-                            onPreview={handlePreview}
+                            onPreview={canCopyPreviewLink ? handlePreview : undefined}
                             onEdit={onEditLink}
                             onDelete={onDeleteLink}
                             onManagePermissions={onManagePermissions}
                             contextType={contextType}
+                            canManageLinks={canManageLinks}
+                            canCopyPreviewLink={canCopyPreviewLink}
+                            canEditLink={allowEdit}
+                            canDeleteLink={allowDelete}
+                            canManageLinkPermissions={allowManagePermissions}
                           />
                         </TableCell>
                       </>

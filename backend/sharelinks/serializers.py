@@ -6,10 +6,8 @@ from django.conf import settings
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
 
 from core.models import Organization
-from permissions_rbac.services import user_may_share_dataroom
 from datarooms.models import Dataroom
 from .models import (DataroomVisit, PageView, ShareLink,
                      QnAMessage, QnAThread,
@@ -385,20 +383,11 @@ class ShareLinkSerializer(serializers.ModelSerializer):
                 if document:
                     is_owner = document.created_by_id is not None and document.created_by_id == user.id
                     if not (is_owner or is_admin):
-                        from permissions_rbac.catalogue import PERM_FILE_CREATE_SHARE_LINK
-                        from permissions_rbac.document_dataroom_access import (
-                            user_has_dataroom_document_permission,
-                        )
-
-                        if not user_has_dataroom_document_permission(
-                            user, str(document.id), PERM_FILE_CREATE_SHARE_LINK
-                        ):
-                            raise serializers.ValidationError(
-                                {'document': 'You do not have permission to share this document.'}
-                            )
+                        raise serializers.ValidationError({'document': 'You do not have permission to share this document.'})
                 if dataroom:
-                    if not user_may_share_dataroom(user, dataroom):
-                        raise PermissionDenied('You do not have permission to share this dataroom.')
+                    from datarooms.access import has_dataroom_permission
+                    if not has_dataroom_permission(user, dataroom, 'create_link'):
+                        raise serializers.ValidationError({'dataroom': 'You do not have permission to share this dataroom.'})
 
         enable_watermark = data.get('enable_watermark', self.instance.enable_watermark if self.instance else False)
         if document:

@@ -122,6 +122,10 @@ class DataroomFolder(BaseModel):
         related_name='dataroom_folders_created'
     )
     is_starred = models.BooleanField(default=False)
+    access_restricted = models.BooleanField(
+        default=False,
+        help_text="When True, only listed collaborators can see this folder and its children.",
+    )
 
     def get_full_path(self):
         """
@@ -222,6 +226,67 @@ class DataroomItemOrder(BaseModel):
         ]
 
 
+class DataroomPermissionGroup(BaseModel):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='dataroom_permission_groups',
+    )
+    name = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=50)
+    description = models.CharField(max_length=255, blank=True, default='')
+    is_system = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'slug'],
+                name='uq_dataroom_permission_group_org_slug',
+            ),
+            models.UniqueConstraint(
+                fields=['organization', 'name'],
+                name='uq_dataroom_permission_group_org_name',
+            ),
+        ]
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+    def permission_map(self):
+        from .permission_catalog import empty_permissions, SCOPED_PERMISSION_KEYS
+
+        values = empty_permissions()
+        for item in self.items.all():
+            if item.permission_key in SCOPED_PERMISSION_KEYS:
+                values[item.permission_key] = item.scope if item.enabled else 'off'
+            else:
+                values[item.permission_key] = bool(item.enabled)
+        return values
+
+
+class DataroomPermissionGroupItem(BaseModel):
+    group = models.ForeignKey(
+        DataroomPermissionGroup,
+        on_delete=models.CASCADE,
+        related_name='items',
+    )
+    permission_key = models.CharField(max_length=64)
+    enabled = models.BooleanField(default=False)
+    scope = models.CharField(max_length=8, blank=True, default='')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['group', 'permission_key'],
+                name='uq_dataroom_permission_group_item_key',
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.group_id}:{self.permission_key}"
+
+
 class DataroomCollaborator(BaseModel):
     ROLE_COLLABORATOR = 'collaborator'
 
@@ -244,19 +309,19 @@ class DataroomCollaborator(BaseModel):
         choices=ROLE_CHOICES,
         default=ROLE_COLLABORATOR
     )
-    dataroom_role = models.ForeignKey(
-        'permissions_rbac.DataroomRole',
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='collaborators',
-    )
     invited_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name='collaborators_invited'
+    )
+    permission_group = models.ForeignKey(
+        DataroomPermissionGroup,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='collaborators',
     )
 
     class Meta:
@@ -270,4 +335,28 @@ class DataroomCollaborator(BaseModel):
 
     def __str__(self):
         return f"{self.user.email} - {self.dataroom.name} ({self.role})"
+
+
+class DataroomFolderAccess(BaseModel):
+    folder = models.ForeignKey(
+        DataroomFolder,
+        on_delete=models.CASCADE,
+        related_name='access_entries',
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='dataroom_folder_access',
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['folder', 'user'],
+                name='uq_dataroom_folder_access_folder_user',
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} -> {self.folder_id}"
 

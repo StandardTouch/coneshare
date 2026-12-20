@@ -142,10 +142,8 @@ if SENTRY_DSN:
     )
 
 
-# Redis base URL from environment (database number appended below for cache/celery)
-_redis_url = os.environ.get('REDIS_URL', 'redis://redis:6379').rstrip('/')
-# Allow REDIS_URL with a trailing /N while still appending cache/celery DB indices.
-REDIS_BASE_URL = re.sub(r'/\d+$', '', _redis_url)
+# Redis base URL from environment (should not include database number)
+REDIS_BASE_URL = os.environ.get('REDIS_URL', 'redis://redis:6379').rstrip('/')
 
 # Cache Configuration (using Redis)
 CACHES = {
@@ -241,7 +239,6 @@ INSTALLED_APPS = [
     'onboarding.apps.OnboardingConfig',
     'rolelabels',
     'featuregates.apps.FeaturegatesConfig',
-    'permissions_rbac.apps.PermissionsRbacConfig',
 ]
 
 MIDDLEWARE = [
@@ -251,7 +248,6 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'permissions_rbac.middleware.RbacRequestCacheMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -618,8 +614,12 @@ FILE_REQUESTS_ENABLED = os.environ.get('FILE_REQUESTS_ENABLED', 'True').lower() 
 
 # OpenAPI / Swagger documentation toggle (default ON).
 SWAGGER_ENABLED = os.environ.get('SWAGGER_ENABLED', 'True').lower() in ('true', '1', 'yes')
-
-
+# Dataroom creation policy (default ON — only organization admins may create).
+DATAROOM_CREATE_ADMIN_ONLY = os.environ.get('DATAROOM_CREATE_ADMIN_ONLY', 'True').lower() in (
+    'true',
+    '1',
+    'yes',
+)
 # Path to the TTF/OTF font file to be used for watermarking.
 # This font should support the characters you intend to display (e.g., CJK for Chinese).
 # You must provide this font file at the specified path.

@@ -35,9 +35,14 @@ import {
   addAdminDataroomCollaborators,
   removeAdminDataroomCollaborator,
   getAdminEligibleCollaborators,
+  getDataroomPermissionGroups,
+  updateDataroomCollaboratorGroup,
 } from '../../services/api';
 import { getAvatarInitial, isDataroomOwner } from '../../utils/formatters';
+import { getDataroomPermissions, hasDataroomPermission } from '../../utils/dataroomPermissions';
 import { useDebounce } from '../../hooks/useDebounce';
+import { Select } from '../ui/Select';
+import { PermissionGroupPreview } from './PermissionGroupPreview';
 
 export function ManageCollaboratorsDialog({
   isOpen,
@@ -63,9 +68,16 @@ export function ManageCollaboratorsDialog({
   const [collabToRemove, setCollabToRemove] = useState(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [isLeavingDataroom, setIsLeavingDataroom] = useState(false);
+  const [permissionGroups, setPermissionGroups] = useState([]);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [updatingGroupUserId, setUpdatingGroupUserId] = useState(null);
+
   const isOwner = isDataroomOwner(dataroom, currentUser);
   const isOrgAdmin = currentUser?.role === 'admin';
   const canManage = isOwner || isOrgAdmin || isAdmin;
+  const permissions = getDataroomPermissions(dataroom, currentUser);
+  const canLeave = canManage || hasDataroomPermission(permissions, 'leave_dataroom');
+  const selectedGroup = permissionGroups.find((group) => String(group.id) === String(selectedGroupId)) || null;
 
   const fetchCollaborators = useCallback(async () => {
     if (!dataroom?.id) return;
@@ -100,6 +112,14 @@ export function ManageCollaboratorsDialog({
       fetchCollaborators();
       if (canManage) {
         fetchEligibleUsers(debouncedSearch);
+        getDataroomPermissionGroups()
+          .then((res) => {
+            const list = Array.isArray(res.data) ? res.data : (res.data?.results || []);
+            setPermissionGroups(list);
+            const viewer = list.find((group) => group.slug === 'viewer') || list[0];
+            if (viewer) setSelectedGroupId(String(viewer.id));
+          })
+          .catch(() => {});
       }
     }
   }, [isOpen, dataroom?.id, canManage, debouncedSearch, fetchCollaborators, fetchEligibleUsers]);
@@ -126,7 +146,7 @@ export function ManageCollaboratorsDialog({
     if (selectedUserIds.length === 0) return;
     setIsAdding(true);
     try {
-      const payload = { user_ids: selectedUserIds };
+      const payload = { user_ids: selectedUserIds, permission_group_id: selectedGroupId };
       if (isAdmin) {
         await addAdminDataroomCollaborators(dataroom.id, payload);
       } else {
@@ -160,6 +180,20 @@ export function ManageCollaboratorsDialog({
       // Handled by interceptor
     } finally {
       setIsRemoving(false);
+    }
+  };
+
+  const handleChangeGroup = async (userId, permissionGroupId) => {
+    setUpdatingGroupUserId(userId);
+    try {
+      await updateDataroomCollaboratorGroup(dataroom.id, userId, permissionGroupId);
+      toast.success(t('datarooms.permissionGroupUpdated'));
+      await fetchCollaborators();
+      if (onCollaboratorsUpdated) onCollaboratorsUpdated();
+    } catch (err) {
+      // Handled by interceptor
+    } finally {
+      setUpdatingGroupUserId(null);
     }
   };
 
@@ -242,6 +276,22 @@ export function ManageCollaboratorsDialog({
                   )}
                 </div>
 
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="collaborator-permission-group">
+                    {t('datarooms.permissionGroup')}
+                  </label>
+                  <Select
+                    id="collaborator-permission-group"
+                    value={selectedGroupId}
+                    onChange={(e) => setSelectedGroupId(e.target.value)}
+                  >
+                    {permissionGroups.map((group) => (
+                      <option key={group.id} value={group.id}>{group.name}</option>
+                    ))}
+                  </Select>
+                  <PermissionGroupPreview group={selectedGroup} />
+                </div>
+
                 {/* Eligible members dropdown / multi-select list */}
                 {eligibleUsers.length > 0 ? (
                   <div className="max-h-40 overflow-y-auto rounded-md border bg-background divide-y">
@@ -302,7 +352,7 @@ export function ManageCollaboratorsDialog({
                     <Button
                       size="sm"
                       onClick={handleAddCollaborators}
-                      disabled={isAdding}
+                      disabled={isAdding || !selectedGroupId}
                       className="gap-1.5"
                     >
                       {isAdding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -404,9 +454,23 @@ export function ManageCollaboratorsDialog({
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="text-xs font-normal">
-                            {collab.dataroom_role?.name || t('datarooms.collaboratorRole')}
-                          </Badge>
+                          {canManage && permissionGroups.length > 0 ? (
+                            <Select
+                              className="h-8 w-32 text-xs"
+                              value={collab.permission_group?.id || ''}
+                              disabled={updatingGroupUserId === memberUser.id}
+                              onChange={(e) => handleChangeGroup(memberUser.id, e.target.value)}
+                              aria-label={t('datarooms.changePermissionGroup')}
+                            >
+                              {permissionGroups.map((group) => (
+                                <option key={group.id} value={group.id}>{group.name}</option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <Badge variant="outline" className="text-xs font-normal">
+                              {collab.permission_group?.name || t('datarooms.collaboratorRole')}
+                            </Badge>
+                          )}
 
                           {/* Action buttons */}
                           {canManage && !isSelf && (
@@ -423,7 +487,7 @@ export function ManageCollaboratorsDialog({
                             </div>
                           )}
 
-                          {isSelf && !isOwner && (
+                          {isSelf && !isOwner && canLeave && (
                             <Button
                               variant="outline"
                               size="sm"

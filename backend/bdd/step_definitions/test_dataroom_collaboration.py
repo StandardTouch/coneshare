@@ -5,39 +5,9 @@ from rest_framework.test import APIClient
 
 from core.models import User
 from datarooms.models import Dataroom, DataroomCollaborator, DataroomFolder
-from permissions_rbac.catalogue import (
-    PERM_FILE_CREATE_SHARE_LINK,
-    PERM_FILE_VIEW,
-    PERM_FOLDER_CREATE,
-    PERM_UPLOAD_FILES,
-    SCOPE_ANY,
-)
-from permissions_rbac.models import DataroomRole, DataroomRolePermission
-from permissions_rbac.seed import ensure_default_roles_for_organization
-from permissions_rbac.services import invalidate_organization_rbac_cache
 from sharelinks.models import ShareLink
 
 pytest_plugins = "bdd.step_definitions.common_steps"
-
-
-def _collaborator_org_role(organization):
-    ensure_default_roles_for_organization(organization)
-    role, _ = DataroomRole.objects.get_or_create(
-        organization=organization,
-        slug='bdd-collaborator',
-        defaults={'name': 'BDD Collaborator', 'is_system': False},
-    )
-    DataroomRolePermission.objects.filter(role=role).delete()
-    DataroomRolePermission.objects.bulk_create(
-        [
-            DataroomRolePermission(role=role, permission=PERM_FILE_VIEW, scope=SCOPE_ANY),
-            DataroomRolePermission(role=role, permission=PERM_FOLDER_CREATE, scope=''),
-            DataroomRolePermission(role=role, permission=PERM_UPLOAD_FILES, scope=''),
-            DataroomRolePermission(role=role, permission=PERM_FILE_CREATE_SHARE_LINK, scope=''),
-        ]
-    )
-    invalidate_organization_rbac_cache(str(organization.id))
-    return role
 
 
 # Scenarios
@@ -54,7 +24,7 @@ def test_collaborator_creates_folder():
 
 
 @pytest.mark.django_db
-@scenario('../features/dataroom_collaboration.feature', 'Collaborator creates a share link for the co-managed dataroom')
+@scenario('../features/dataroom_collaboration.feature', 'Collaborator cannot create a share link for the co-managed dataroom')
 def test_collaborator_creates_share_link():
     pass
 
@@ -87,7 +57,6 @@ def test_collaborator_cannot_delete_dataroom():
 @given(parsers.parse('a team member "{email}" exists in my organization'), target_fixture="collab_user")
 def collab_user(user_context, email):
     owner = user_context['user']
-    role = _collaborator_org_role(owner.organization)
     user, _ = User.objects.get_or_create(
         email=email,
         defaults={
@@ -97,7 +66,6 @@ def collab_user(user_context, email):
         }
     )
     user.set_password('password123')
-    user.organization_role = role
     user.save()
     user_context['collab_user'] = user
     return user
@@ -231,14 +199,24 @@ def collab_creates_share_link(user_context, email, link_name, dataroom_name):
         {'dataroom': str(room.id), 'name': link_name},
         format='json'
     )
-    assert response.status_code == status.HTTP_201_CREATED
-    user_context['collab_link_id'] = response.data['id']
+    user_context['collab_share_response'] = response
+
+
+@then('the share link create request should be rejected')
+def verify_share_link_create_rejected(user_context):
+    assert user_context['collab_share_response'].status_code == status.HTTP_400_BAD_REQUEST
 
 
 @then(parsers.parse('the share link "{link_name}" should exist'))
 def verify_share_link_exists(user_context, link_name):
     room = user_context['dataroom']
     assert ShareLink.objects.filter(dataroom=room, name=link_name).exists()
+
+
+@then(parsers.parse('the share link "{link_name}" should not exist'))
+def verify_share_link_does_not_exist(user_context, link_name):
+    room = user_context['dataroom']
+    assert not ShareLink.objects.filter(dataroom=room, name=link_name).exists()
 
 
 @then(parsers.parse('both the owner and "{email}" should see "{link_name}" in the dataroom share links'))

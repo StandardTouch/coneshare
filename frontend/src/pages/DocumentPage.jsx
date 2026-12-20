@@ -2,12 +2,14 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../contexts/UserProvider';
-import { useFeatureGates } from '../featuregates/useFeatureGates';
+import { useBranding } from '../contexts/BrandingProvider';
 import { toast } from 'sonner';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { Loader2, AlertTriangle, Shield } from 'lucide-react';
 import { renameDocument, getDocumentDetails, getDocumentStatus, getDocumentViews, getDocumentStats, deleteShareLink, uploadNewVersion, getDocumentDownloadUrl, deleteDocument, getDataroom, getDataroomFolderContents, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, refreshCloudDocument, importCloudVersion } from '../services/api';
 import { getLocalizedErrorMessage } from '../utils/errorTranslator';
+import { isDataroomOwner } from '../utils/formatters';
+import { getDataroomPermissions, hasDataroomPermission } from '../utils/dataroomPermissions';
 import { DocumentHeader } from '../components/documents/DocumentHeader';
 import { LinksTable } from '../components/documents/LinksTable';
 import { ViewSessionsTable } from '../components/documents/ViewSessionsTable';
@@ -28,7 +30,7 @@ export function DocumentPage() {
   const userContext = useUser();
   const user = userContext?.user;
   const refreshUser = userContext?.refreshUser;
-  const { canAccessSignatures } = useFeatureGates();
+  const { esignEnabled } = useBranding();
   const navigate = useNavigate();
   const [document, setDocument] = useState(null);
   const [stats, setStats] = useState(null);
@@ -51,12 +53,10 @@ export function DocumentPage() {
   const [activeCloudImport, setActiveCloudImport] = useState(null);
   const [isCreateRequestOpen, setIsCreateRequestOpen] = useState(false);
   const [orgUsers, setOrgUsers] = useState([]);
+  const [dataroomContext, setDataroomContext] = useState(null);
 
   useEffect(() => {
     const fetchProviders = async () => {
-      if (searchParams.get('from_dataroom')) {
-        return;
-      }
       try {
         const [providersRes, connectionsRes] = await Promise.all([
           getCloudProviders(),
@@ -86,10 +86,10 @@ export function DocumentPage() {
         console.error("Failed to fetch org users:", error);
       }
     };
-    if (canAccessSignatures) {
+    if (esignEnabled) {
       fetchOrgUsers();
     }
-  }, [canAccessSignatures]);
+  }, [esignEnabled]);
 
   useEffect(() => {
     const action = searchParams.get('action');
@@ -112,9 +112,10 @@ export function DocumentPage() {
       }
 
       let dataroomContextData = null;
+      setDataroomContext(null);
       if (fromDataroomId) {
         try {
-          const contextPromises = [getDataroom(fromDataroomId)];
+          const contextPromises = [getDataroom(fromDataroomId, { content: 'full' })];
           if (fromFolderId) {
             contextPromises.push(getDataroomFolderContents(fromFolderId));
           }
@@ -123,30 +124,19 @@ export function DocumentPage() {
             dataroom: drResponse.data,
             folder: drFolderResponseResult ? drFolderResponseResult.data : null,
           };
+          setDataroomContext(dataroomContextData);
         } catch (contextError) {
           console.error("Failed to fetch dataroom context:", contextError);
           // Continue without context if it fails
         }
       }      
 
-      const docResponse = await getDocumentDetails(documentId, {
-        dataroomId: fromDataroomId || undefined,
-      });
+      const [docResponse, statsResponse] = await Promise.all([
+        getDocumentDetails(documentId),
+        getDocumentStats(documentId),
+      ]);
       setDocument(docResponse.data);
-      const drPerms = docResponse.data?.dataroom_context_permissions;
-      const inDataroom = Boolean(fromDataroomId);
-      const mayFetchStats = !inDataroom || drPerms?.can_see_analytics;
-      if (mayFetchStats) {
-        try {
-          const statsResponse = await getDocumentStats(documentId);
-          setStats(statsResponse.data);
-        } catch (statsError) {
-          setStats(null);
-          console.error('Document stats unavailable:', statsError);
-        }
-      } else {
-        setStats(null);
-      }
+      setStats(statsResponse.data);
       setBreadcrumbData({
         folder: docResponse.data.folder,
         documentName: docResponse.data.name,
@@ -162,38 +152,31 @@ export function DocumentPage() {
     }
   }, [documentId, searchParams, setBreadcrumbData]);
 
-  const fromDataroomId = searchParams.get('from_dataroom');
-  const inDataroomContext = Boolean(fromDataroomId);
-  const drPerms = document?.dataroom_context_permissions;
   const isOwner = document?.created_by === user?.id || document?.created_by_user?.id === user?.id;
   const isOrgAdmin = user?.role === 'admin';
-  const canManageWorkspace = Boolean(document && !inDataroomContext && (isOwner || isOrgAdmin));
-  const canShowAnalytics = Boolean(
-    document && (!inDataroomContext || drPerms?.can_see_analytics),
+  const canManage = Boolean(document && (isOwner || isOrgAdmin));
+  const dataroomPermissions = getDataroomPermissions(dataroomContext?.dataroom, user);
+  const dataroomItem = (dataroomContext?.dataroom?.items || []).find(
+    (item) => String(item.document_id) === String(documentId),
   );
-  const canShowShareLinks = Boolean(
-    document && (!inDataroomContext ? (isOwner || isOrgAdmin) : drPerms?.can_create_share_link),
-  );
-  const canShowViewSessions = canShowAnalytics;
-  const canShowQna = Boolean(
-    document && (!inDataroomContext ? (isOwner || isOrgAdmin) : drPerms?.can_see_qna_tab),
-  );
-  const canRename = Boolean(
-    document && (!inDataroomContext ? (isOwner || isOrgAdmin) : drPerms?.can_rename),
-  );
-  const canDownload = Boolean(
-    document && (!inDataroomContext ? (isOwner || isOrgAdmin) : drPerms?.can_download),
-  );
-  const canPrint = Boolean(
-    document && (!inDataroomContext ? (isOwner || isOrgAdmin) : drPerms?.can_print),
-  );
-  const canCreateLink = canShowShareLinks;
-  const showDataroomCollaboratorNotice = Boolean(
-    inDataroomContext && !canShowShareLinks && !canShowViewSessions && !canShowQna,
+  const canRequestSignature = Boolean(
+    document?.type === 'pdf' && (
+      !dataroomContext?.dataroom
+        ? canManage
+        : (
+          isOrgAdmin
+          || isDataroomOwner(dataroomContext.dataroom, user)
+          || (
+            hasDataroomPermission(dataroomPermissions, 'request_signature')
+            && isOwner
+            && dataroomItem?.is_direct_upload === true
+          )
+        )
+    ),
   );
 
   const fetchViews = useCallback(async () => {
-    if (!canShowViewSessions) return;
+    if (!canManage) return;
     try {
       setViewsLoading(true);
       const response = await getDocumentViews(documentId, currentPage);
@@ -203,7 +186,7 @@ export function DocumentPage() {
     } finally {
       setViewsLoading(false);
     }
-  }, [documentId, currentPage, canShowViewSessions]);
+  }, [documentId, currentPage, canManage]);
 
   useEffect(() => {
     fetchDocumentAndStats();
@@ -213,13 +196,10 @@ export function DocumentPage() {
   }, [fetchDocumentAndStats, setBreadcrumbData]);
 
   useEffect(() => {
-    if (canShowViewSessions) {
+    if (canManage) {
       fetchViews();
-    } else {
-      setViewsData(null);
-      setViewsLoading(false);
     }
-  }, [canShowViewSessions, fetchViews]);
+  }, [canManage, fetchViews]);
 
   useEffect(() => {
     if (!document) return;
@@ -553,40 +533,33 @@ export function DocumentPage() {
         onVersionHistory={() => navigate(`/documents/${documentId}/versions`)}
         onDelete={handleDelete}
         onRenameDocument={handleRenameDocument}
-        onRequestSignature={document?.type === 'pdf' && canAccessSignatures ? () => setIsCreateRequestOpen(true) : undefined}
+        onRequestSignature={canRequestSignature ? () => setIsCreateRequestOpen(true) : undefined}
         isProcessing={isProcessing}
         cloudProviders={cloudProviders}
-        canManage={canManageWorkspace}
-        canRename={canRename}
-        canCreateLink={canCreateLink}
-        canDownload={canDownload}
-        canWorkspaceManage={canManageWorkspace}
+        canManage={canManage}
       />
       <div className="mt-8 space-y-8">
-        {canShowAnalytics && <Stats stats={stats} />}
-        {canShowShareLinks && (
-          <LinksTable
-            links={document.share_links}
-            onEditLink={handleEditLink}
-            onDeleteLink={handleDeleteLink}
-            onLinkUpdate={handleLinkUpdate}
-            contextType="document"
-          />
-        )}
-        {canShowViewSessions && (
-          <ViewSessionsTable
-            views={viewsData?.results || []}
-            totalCount={viewsData?.count || 0}
-            loading={viewsLoading}
-            currentPage={currentPage}
-            onPageChange={setCurrentPage}
-            pageSize={10}
-          />
-        )}
-        {canShowQna && (
-          <OwnerQnAManager documentId={documentId} shareLinks={document.share_links || []} />
-        )}
-        {showDataroomCollaboratorNotice && (
+        <Stats stats={stats} />
+        {canManage ? (
+          <>
+            <LinksTable
+              links={document.share_links}
+              onEditLink={handleEditLink}
+              onDeleteLink={handleDeleteLink}
+              onLinkUpdate={handleLinkUpdate}
+              contextType="document"
+            />
+            <ViewSessionsTable
+              views={viewsData?.results || []}
+              totalCount={viewsData?.count || 0}
+              loading={viewsLoading}
+              currentPage={currentPage}
+              onPageChange={setCurrentPage}
+              pageSize={10}
+            />
+            <OwnerQnAManager documentId={documentId} shareLinks={document.share_links || []} />
+          </>
+        ) : (
           <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-6 dark:border-blue-900/50 dark:bg-blue-950/20">
             <div className="flex items-start gap-4">
               <div className="rounded-full bg-blue-100 p-2.5 text-blue-600 dark:bg-blue-900/50 dark:text-blue-400">
@@ -618,8 +591,6 @@ export function DocumentPage() {
         onOpenChange={setIsPreviewOpen}
         documentId={documentId}
         versionId={null}
-        allowPrint={canPrint}
-        allowDownload={canDownload}
       />
       <ConfirmationDialog
         isOpen={isDeleteDialogOpen}
@@ -656,7 +627,7 @@ export function DocumentPage() {
         onImport={handleImportCloudVersion}
       />
       
-      {canAccessSignatures && document?.type === 'pdf' && (
+      {esignEnabled && document?.type === 'pdf' && (
         <CreateRequestDialog
           isOpen={isCreateRequestOpen}
           onOpenChange={setIsCreateRequestOpen}

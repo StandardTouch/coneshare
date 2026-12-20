@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import permissions, serializers, status, viewsets, throttling
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException, NotFound, PermissionDenied
+from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, OpenApiResponse, OpenApiParameter
@@ -48,6 +48,7 @@ from .services import (
 )
 
 from .renderers import get_renderer
+from datarooms.access import user_can_open_document
 
 
 logger = logging.getLogger(__name__)
@@ -65,20 +66,11 @@ def get_document_queryset_for_user(user):
     if getattr(user, 'role', '') == 'admin':
         return base_qs
 
-    from permissions_rbac.services import collaborator_viewable_document_ids
-
-    viewable_via_dataroom = collaborator_viewable_document_ids(user)
-    qs = base_qs.filter(
+    return base_qs.filter(
         Q(created_by=user) |
-        Q(id__in=viewable_via_dataroom) |
-        Q(
-            dataroomdocument__dataroom__organization=user.organization,
-            dataroomdocument__dataroom__created_by=user,
-        )
+        Q(dataroomdocument__dataroom__organization=user.organization, dataroomdocument__dataroom__collaborators__user=user) |
+        Q(dataroomdocument__dataroom__organization=user.organization, dataroomdocument__dataroom__created_by=user)
     ).distinct()
-    from permissions_rbac.dataroom_access import exclude_vault_documents_in_hidden_folders
-
-    return exclude_vault_documents_in_hidden_folders(qs, user)
 
 
 def _get_folder_from_path(requesting_user, folder_path: str) -> Folder | None:
@@ -640,8 +632,6 @@ class DocumentDownloadView(APIView):
         responses={200: DocumentDownloadResponseSerializer, 404: dict},
     )
     def get(self, request, document_id, *args, **kwargs):
-        from permissions_rbac.dataroom_access import assert_document_download_allowed
-
         try:
             document = get_document_queryset_for_user(request.user).get(id=document_id)
         except Document.DoesNotExist:
@@ -649,15 +639,12 @@ class DocumentDownloadView(APIView):
                 {"detail": "Access denied or document not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
-        try:
-            assert_document_download_allowed(request.user, document)
-        except NotFound:
+
+        if not user_can_open_document(request.user, document):
             return Response(
                 {"detail": "Access denied or document not found."},
-                status=status.HTTP_404_NOT_FOUND,
+                status=status.HTTP_404_NOT_FOUND
             )
-        except PermissionDenied as exc:
-            return Response({"detail": str(exc.detail)}, status=status.HTTP_403_FORBIDDEN)
 
         primary_version = document.versions.filter(is_primary=True).first()
         if not primary_version:
@@ -702,21 +689,6 @@ class DocumentPreviewDataView(APIView):
         responses={200: DocumentPreviewResponseSerializer, 400: dict, 404: dict},
     )
     def get(self, request, document_id, *args, **kwargs):
-        from featuregates.services import documents_enabled_for_user
-        from permissions_rbac.dataroom_access import (
-            assert_document_download_allowed,
-            assert_document_view_allowed,
-        )
-        from permissions_rbac.document_dataroom_access import user_can_preview_document
-
-        if not documents_enabled_for_user(request.user) and not user_can_preview_document(
-            request.user, document_id
-        ):
-            return Response(
-                {"detail": "You do not have permission to perform this action."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
         # Authentication & Authorization is handled by DRF + this query
         try:
             document = get_document_queryset_for_user(request.user).get(id=document_id)
@@ -725,15 +697,12 @@ class DocumentPreviewDataView(APIView):
                 {"detail": "Access denied or document not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
-        try:
-            assert_document_view_allowed(request.user, document)
-        except NotFound:
+
+        if not user_can_open_document(request.user, document):
             return Response(
                 {"detail": "Access denied or document not found."},
-                status=status.HTTP_404_NOT_FOUND,
+                status=status.HTTP_404_NOT_FOUND
             )
-        except PermissionDenied as exc:
-            return Response({"detail": str(exc.detail)}, status=status.HTTP_403_FORBIDDEN)
 
         version_id = request.query_params.get('version_id')
         if version_id:
@@ -773,13 +742,7 @@ class DocumentPreviewDataView(APIView):
         if renderer.should_serve_pages(primary_version, render_status):
             pages_data = prepare_pages_data(document, primary_version)
 
-        download_url = None
-        try:
-            assert_document_download_allowed(request.user, document)
-        except (NotFound, PermissionDenied):
-            download_url = None
-        else:
-            download_url = renderer.get_download_url(document, primary_version, pages_data)
+        download_url = renderer.get_download_url(document, primary_version, pages_data)
 
         pdf_preview_url = None
         if preview_mode == 'client_pdf':
@@ -981,6 +944,12 @@ class DocumentViewSet(viewsets.ModelViewSet):
             'versions', 'share_links', 'share_links__view_sessions'
         )
 
+    def get_object(self):
+        document = super().get_object()
+        if not user_can_open_document(self.request.user, document):
+            raise PermissionDenied("You do not have permission to open this document.")
+        return document
+
     def perform_update(self, serializer):
         if serializer.instance.created_by != self.request.user and getattr(self.request.user, 'role', '') != 'admin':
             raise PermissionDenied("You do not have permission to modify this document.")
@@ -1060,11 +1029,9 @@ class DocumentViewSet(viewsets.ModelViewSet):
         from sharelinks.models import ViewSession
         from sharelinks.serializers import ViewSessionSerializer
 
-        from permissions_rbac.document_dataroom_access import user_can_view_document_analytics
-
         document = self.get_object()
-        if not user_can_view_document_analytics(request.user, document):
-            raise PermissionDenied("You do not have permission to view access sessions for this document.")
+        if document.created_by != request.user and getattr(request.user, 'role', '') != 'admin':
+            raise PermissionDenied("Only the document owner or an organization admin can view access sessions.")
 
         view_queryset = ViewSession.objects.filter(
             share_link__document=document

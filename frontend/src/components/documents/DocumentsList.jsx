@@ -46,13 +46,14 @@ export function DocumentsList({
   onRequestFiles,
   onDownload,
   onCopy,
+  onFolderAccess,
   themed = false,
   showIndex = false,
   viewsTooltip = "Views recorded for this item.",
   emptyState = null,
   deleteLabel,
-  onAccessRules,
-  showAccessRules = false,
+  canRenameItem,
+  canRemoveItem,
 }) {
   const { t } = useTranslation();
   const [itemToDelete, setItemToDelete] = useState(null);
@@ -290,8 +291,18 @@ export function DocumentsList({
                       : selectedDocuments.includes(item.id)
                   }
                   onSelect={handleSelect}
-                  onRename={onRename || internalHandleRename}
-                  onDelete={onDelete || internalHandleDelete}
+                  onRename={
+                    canRenameItem && !canRenameItem(item)
+                      ? undefined
+                      : (onRename || internalHandleRename)
+                  }
+                  onDelete={
+                    canRemoveItem && !canRemoveItem(item)
+                      ? undefined
+                      : (onDelete || internalHandleDelete)
+                  }
+                  allowModify={canRenameItem ? canRenameItem(item) : undefined}
+                  allowDelete={canRemoveItem ? canRemoveItem(item) : undefined}
                   onShare={onShare}
                   onRequestFiles={onRequestFiles}
                   onToggleStar={onToggleStar}
@@ -300,12 +311,11 @@ export function DocumentsList({
                   onItemClick={onItemClick}
                   onDownload={onDownload}
                   onCopy={onCopy}
+                  onFolderAccess={onFolderAccess}
                   themed={themed}
                   showIndex={showIndex}
                   itemIndex={showIndex ? indexMap.get(`${item.type}:${item.id}`) : null}
                   deleteLabel={deleteLabel}
-                  onAccessRules={onAccessRules}
-                  showAccessRules={showAccessRules}
                 />
               ))}
             </div>

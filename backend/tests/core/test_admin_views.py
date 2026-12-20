@@ -291,11 +291,11 @@ class TestAdminOrganizationView:
         response = admin_api_client.patch(url, data, format='multipart')
         assert response.status_code == status.HTTP_200_OK
         assert response.data['brand_name'] == 'My Custom Brand'
-        assert response.data['brand_logo_url'].endswith('.svg')
+        assert 'logo.svg' in response.data['brand_logo_url']
 
         admin_user.organization.refresh_from_db()
         assert admin_user.organization.brand_name == 'My Custom Brand'
-        assert admin_user.organization.brand_logo.name.endswith('.svg')
+        assert admin_user.organization.brand_logo.name.endswith('logo.svg')
 
     def test_patch_organization_branding_clear_fields_and_partial_update(self, admin_api_client, admin_user):
         url = '/api/v1/admin/organization/'
@@ -506,10 +506,10 @@ class TestAdminUserResetPassword:
 
         RefreshToken.for_user(user)
 
-        def mock_bulk_create(*args, **kwargs):
+        def mock_get_or_create(*args, **kwargs):
             raise RuntimeError("Database error during token blacklisting")
 
-        monkeypatch.setattr(BlacklistedToken.objects, 'bulk_create', mock_bulk_create)
+        monkeypatch.setattr(BlacklistedToken.objects, 'get_or_create', mock_get_or_create)
 
         url = f'/api/v1/admin/users/{user.id}/reset-password/'
         payload = {'password': 'BrandNewPassword2026!'}
@@ -736,94 +736,86 @@ class TestAdminUserExport:
 
 
 @pytest.mark.django_db
-class TestAdminUserListOrganizationRoleRobustness:
-    """Regression for GET /api/v1/admin/users/ (production-shaped org user mix)."""
+class TestAdminUserDataroomAccessReport:
+    def test_admin_sees_owned_and_collaborator_rooms_with_uploads(
+        self, admin_api_client, admin_user, user, user2, organization
+    ):
+        from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument, DataroomFolder, DataroomFolderAccess
+        from datarooms.permission_groups import ensure_default_permission_groups
+        from documents.models import Document
 
-    def test_list_survives_mixed_role_shapes_and_default_ordering(self, admin_api_client, admin_user):
-        from django.contrib.auth import get_user_model
+        owned = Dataroom.objects.create(name='Owned Room', organization=organization, created_by=user)
+        shared = Dataroom.objects.create(name='Shared Room', organization=organization, created_by=user2)
+        groups = ensure_default_permission_groups(organization)
+        membership = DataroomCollaborator.objects.create(dataroom=shared, user=user, invited_by=user2)
+        membership.permission_group = groups['editor']
+        membership.save(update_fields=['permission_group', 'updated_at'])
 
-        from permissions_rbac.models import DataroomRole
-        from permissions_rbac.seed import ensure_default_roles_for_organization
-        from rolelabels.models import RoleLabel, UserRoleLabel
-
-        User = get_user_model()
-        org = admin_user.organization
-        admin_user.organization_role = None
-        admin_user.save(update_fields=['organization_role'])
-
-        ensure_default_roles_for_organization(org)
-        manager_role = DataroomRole.objects.get(organization=org, slug='manager', is_system=True)
-
-        no_role = User.objects.create(
-            email='norole@example.com',
-            username='norole@example.com',
-            name='No Role User',
-            organization=org,
-            role='member',
+        uploaded = Document.objects.create(
+            name='upload.pdf',
+            organization=organization,
+            created_by=user,
+            status='ready',
+            file_size=2048,
+            type='pdf',
+            content_type='application/pdf',
         )
-        assert no_role.organization_role_id is None
-
-        with_role = User.objects.create(
-            email='withrole@example.com',
-            username='withrole@example.com',
-            name='With Role User',
-            organization=org,
-            role='member',
-            organization_role=manager_role,
+        DataroomDocument.objects.create(dataroom=shared, document=uploaded, name='upload.pdf')
+        restricted = DataroomFolder.objects.create(
+            dataroom=shared, name='Finance', created_by=user2, access_restricted=True
         )
-
-        legacy_label = RoleLabel.objects.create(organization=org, name='Legacy Deal Desk')
-        legacy_member = User.objects.create(
-            email='legacy@example.com',
-            username='legacy@example.com',
-            name='Legacy Label User',
-            organization=org,
-            role='member',
+        DataroomDocument.objects.create(
+            dataroom=shared, document=uploaded, folder=restricted, name='upload-copy.pdf'
         )
-        UserRoleLabel.objects.create(user=legacy_member, role_label=legacy_label)
+        DataroomFolderAccess.objects.create(folder=restricted, user=user)
 
-        custom = DataroomRole.objects.create(
-            organization=org,
-            slug='temp-delete-me',
-            name='To Delete',
-            is_system=False,
-        )
-        doomed = User.objects.create(
-            email='doomedrole@example.com',
-            username='doomedrole@example.com',
-            name='Deleted Role User',
-            organization=org,
-            role='member',
-            organization_role=custom,
-        )
-        custom.delete()
-        doomed.refresh_from_db()
-        assert doomed.organization_role_id is None
-
-        response = admin_api_client.get('/api/v1/admin/users/?page=1&page_size=10&ordering=-created')
+        response = admin_api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/')
         assert response.status_code == status.HTTP_200_OK
         payload = response.json()
-        emails = {row['email'] for row in payload['results']}
-        assert admin_user.email in emails
-        assert no_role.email in emails
-        assert with_role.email in emails
-        assert legacy_member.email in emails
-        assert doomed.email in emails
+        rows = {row['name']: row for row in payload['results']}
 
-        by_email = {row['email']: row for row in payload['results']}
-        assert by_email[admin_user.email]['role'] == 'admin'
-        assert by_email[admin_user.email]['organization_role'] is None
-        assert by_email[with_role.email]['organization_role']['slug'] == 'manager'
-        assert by_email[legacy_member.email]['role_label']['name'] == 'Legacy Deal Desk'
-        assert by_email[doomed.email]['organization_role'] is None
+        assert payload['owned_count'] == 1
+        assert payload['joined_count'] == 1
+        assert rows['Owned Room']['access_role'] == 'owner'
+        assert rows['Owned Room']['permission_group']['name'] == 'Owner'
+        assert rows['Owned Room']['permissions']['upload'] is True
+        assert rows['Owned Room']['folder_access']['mode'] == 'all'
 
-    def test_list_when_organization_role_column_absent(self, admin_api_client, admin_user, monkeypatch):
-        absent = lambda: False
-        monkeypatch.setattr('core.db_schema.user_has_organization_role_column', absent)
-        monkeypatch.setattr('permissions_rbac.admin_user_role.user_has_organization_role_column', absent)
-        monkeypatch.setattr('rolelabels.extensions.user_has_organization_role_column', absent)
-        response = admin_api_client.get('/api/v1/admin/users/?ordering=-created')
+        shared_row = rows['Shared Room']
+        assert shared_row['access_role'] == 'collaborator'
+        assert shared_row['permission_group']['name'] == 'Editor'
+        assert shared_row['permissions']['upload'] is True
+        assert shared_row['permissions']['rename'] == 'own'
+        assert shared_row['uploaded_file_count'] == 1
+        assert shared_row['uploaded_bytes'] == 2048
+        assert shared_row['folder_access']['mode'] == 'restricted'
+        assert shared_row['folder_access']['allowed_restricted_folder_count'] == 1
+        assert shared_row['folder_access']['restricted_folder_count'] == 1
+
+    def test_member_cannot_read_dataroom_access_report(self, api_client, user):
+        response = api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/')
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_user_detail_includes_login_and_personal_file_count(self, admin_api_client, user, organization):
+        from core.models import LoginActivity
+        from documents.models import Document
+
+        LoginActivity.objects.create(user=user, ip_address='127.0.0.1', user_agent='pytest')
+        Document.objects.create(
+            name='personal.pdf',
+            organization=organization,
+            created_by=user,
+            status='ready',
+            file_size=100,
+            type='pdf',
+            content_type='application/pdf',
+        )
+
+        response = admin_api_client.get(f'/api/v1/admin/users/{user.id}/')
         assert response.status_code == status.HTTP_200_OK
-        assert 'results' in response.json()
+        assert response.json()['personal_document_count'] == 1
+        assert response.json()['last_login_at'] is not None
+
+
 
 

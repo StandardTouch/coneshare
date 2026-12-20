@@ -10,6 +10,7 @@ vi.mock('../../services/api', () => ({
   getAdminUserDetails: vi.fn(),
   getAdminUserShareLinks: vi.fn(),
   getAdminUserDatarooms: vi.fn(),
+  getAdminUserDataroomAccess: vi.fn(),
   getAdminSettings: vi.fn(),
   recalculateAdminUserQuota: vi.fn(),
   resetAdminUserPassword: vi.fn(),
@@ -36,6 +37,36 @@ const mockUser = {
   total_views: 12,
   total_links: 3,
   total_datarooms: 1,
+  personal_document_count: 4,
+  last_login_at: '2026-12-18T10:00:00Z',
+};
+
+const mockAccess = {
+  count: 1,
+  owned_count: 0,
+  joined_count: 1,
+  uploaded_file_count: 2,
+  uploaded_bytes: 2048,
+  results: [
+    {
+      id: 'dr-shared',
+      name: 'Shared Room',
+      access_role: 'collaborator',
+      permission_group: { name: 'Editor', slug: 'editor' },
+      permissions: { upload: true, create_link: true, rename: 'own', remove: 'own' },
+      permission_groups: [
+        {
+          id: 'documents',
+          label: 'Documents',
+          items: [{ key: 'upload', label: 'Upload' }],
+        },
+      ],
+      uploaded_file_count: 2,
+      uploaded_bytes: 2048,
+      folder_access: { mode: 'all', restricted_folder_count: 0, allowed_restricted_folder_count: 0 },
+      joined_at: '2026-12-01T00:00:00Z',
+    },
+  ],
 };
 
 describe('AdminUserDetailPage', () => {
@@ -44,6 +75,7 @@ describe('AdminUserDetailPage', () => {
     api.getAdminUserDetails.mockResolvedValue({ data: mockUser });
     api.getAdminUserShareLinks.mockResolvedValue({ data: { results: [] } });
     api.getAdminUserDatarooms.mockResolvedValue({ data: { results: [] } });
+    api.getAdminUserDataroomAccess.mockResolvedValue({ data: mockAccess });
     api.getAdminSettings.mockResolvedValue({ data: [] });
   });
 
@@ -60,6 +92,11 @@ describe('AdminUserDetailPage', () => {
     expect(screen.getByText('jane@example.com')).toBeInTheDocument();
     expect(screen.getByText('50 MB / 100 MB')).toBeInTheDocument();
     expect(screen.getByText('Recalculate Usage')).toBeInTheDocument();
+    expect(screen.getByText('Shared Room')).toBeInTheDocument();
+    expect(screen.getByText('Editor')).toBeInTheDocument();
+    expect(screen.getByText('Collaborator')).toBeInTheDocument();
+    expect(screen.getAllByText('2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2 KB').length).toBeGreaterThan(0);
   });
 
   it('successfully recalculates storage quota when button is clicked', async () => {

@@ -20,14 +20,14 @@ Feature: Dataroom Internal Collaboration
     Then the folder "Due Diligence" should exist inside "Project Titan"
     And the folder "Due Diligence" should be visible to both the owner and "collab@example.com"
 
-  Scenario: Collaborator creates a share link for the co-managed dataroom
+  Scenario: Collaborator cannot create a share link for the co-managed dataroom
     Given I am an authenticated user
     And a team member "collab@example.com" exists in my organization
     And I have a dataroom named "Project Titan"
     And "collab@example.com" is a collaborator in "Project Titan"
     When "collab@example.com" creates a share link named "Investor Pitch Link" for "Project Titan"
-    Then the share link "Investor Pitch Link" should exist
-    And both the owner and "collab@example.com" should see "Investor Pitch Link" in the dataroom share links
+    Then the share link create request should be rejected
+    And the share link "Investor Pitch Link" should not exist
 
   Scenario: Collaborator cannot edit or delete another member's share link
     Given I am an authenticated user

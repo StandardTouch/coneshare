@@ -76,36 +76,6 @@ export function getAvatarInitial(name, email) {
   return '?';
 }
 
-export function canDeleteDataroom(dataroom, user) {
-  if (!dataroom) return false;
-  if (typeof dataroom.can_delete === 'boolean') return dataroom.can_delete;
-  if (typeof dataroom.current_user_permissions?.can_delete_dataroom === 'boolean') {
-    return dataroom.current_user_permissions.can_delete_dataroom;
-  }
-  return isDataroomOwner(dataroom, user) || user?.role === 'admin';
-}
-
-/**
- * Rename is allowed for the owner, or when the API says the role's Edit grant covers this room.
- */
-export function canRenameDataroom(dataroom, user) {
-  if (!dataroom) return false;
-  if (typeof dataroom.can_rename === 'boolean') return dataroom.can_rename;
-  if (typeof dataroom.current_user_permissions?.can_rename_dataroom === 'boolean') {
-    return dataroom.current_user_permissions.can_rename_dataroom;
-  }
-  return isDataroomOwner(dataroom, user);
-}
-
-export function canShareDataroom(dataroom, user) {
-  if (!dataroom) return false;
-  if (typeof dataroom.can_share === 'boolean') return dataroom.can_share;
-  if (typeof dataroom.current_user_permissions?.can_share_dataroom === 'boolean') {
-    return dataroom.current_user_permissions.can_share_dataroom;
-  }
-  return isDataroomOwner(dataroom, user);
-}
-
 /**
  * Authoritatively determines if the current user is the owner of a dataroom.
  * Prioritizes server-computed `current_user_role` followed by created_by and owner ID comparisons.

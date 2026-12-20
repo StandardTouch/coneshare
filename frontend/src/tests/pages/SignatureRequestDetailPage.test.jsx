@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SignatureRequestDetailPage from '../../pages/SignatureRequestDetailPage';
+import { BreadcrumbProvider } from '../../components/layout/BreadcrumbProvider';
 import * as esign from '../../services/esign';
 
 vi.mock('../../services/esign', async (importOriginal) => {
@@ -13,10 +14,6 @@ vi.mock('../../services/esign', async (importOriginal) => {
     downloadCertificate: vi.fn(),
   };
 });
-
-vi.mock('../../components/layout/BreadcrumbProvider', () => ({
-  useBreadcrumb: () => ({ setBreadcrumbs: vi.fn() }),
-}));
 
 const SAMPLE_ID = '01M6GKKBFYR5KJ0J947ZBDKQT8';
 
@@ -57,9 +54,11 @@ describe('SignatureRequestDetailPage audit view', () => {
 
     render(
       <MemoryRouter initialEntries={[`/signatures/${SAMPLE_ID}`]}>
-        <Routes>
-          <Route path="/signatures/:requestId" element={<SignatureRequestDetailPage />} />
-        </Routes>
+        <BreadcrumbProvider>
+          <Routes>
+            <Route path="/signatures/:requestId" element={<SignatureRequestDetailPage />} />
+          </Routes>
+        </BreadcrumbProvider>
       </MemoryRouter>
     );
 

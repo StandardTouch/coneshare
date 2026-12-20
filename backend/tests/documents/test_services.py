@@ -199,6 +199,34 @@ class TestDeleteDocument:
         mock_fs_delete.assert_any_call("page_1.png")
         mock_fs_delete.assert_any_call("page_2.png")
 
+    @patch('documents.services.fileserver_client.delete_file')
+    def test_service_keeps_files_when_signature_request_exists(self, mock_fs_delete, user):
+        from esign.models import SignatureRequest
+
+        doc = Document.objects.create(organization=user.organization, created_by=user)
+        version = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key="signed-original.pdf",
+            storage_key="signed-original.pdf",
+        )
+        DocumentPage.objects.create(
+            document_version=version, page_number=1, storage_key="signed-page_1.png"
+        )
+        SignatureRequest.objects.create(
+            organization=user.organization,
+            document=doc,
+            created_by=user,
+            title='Keep signed files',
+            status='completed',
+        )
+
+        with pytest.raises(Exception):
+            delete_document_and_files(doc)
+
+        assert Document.objects.filter(id=doc.id).exists()
+        mock_fs_delete.assert_not_called()
+
 
 @pytest.mark.django_db
 @patch('documents.services.fileserver_client.copy_file')

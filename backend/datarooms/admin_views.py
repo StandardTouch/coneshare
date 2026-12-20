@@ -26,6 +26,7 @@ from core.pagination import AdminPagination
 from core.permissions import APIKeyTierPermission, IsAdmin
 from documents.models import Document
 from sharelinks.models import ShareLink, ViewSession
+from .access import clear_folder_access_for_user
 from .models import Dataroom, DataroomCollaborator, DataroomDocument
 from .serializers import (
     AdminDataroomSerializer,
@@ -297,23 +298,11 @@ class AdminDataroomViewSet(viewsets.ModelViewSet):
 
         user_ids = serializer.validated_data.get('user_ids', [])
         email = serializer.validated_data.get('email', '').strip()
-        dataroom_role_id = (serializer.validated_data.get('dataroom_role_id') or '').strip()
-
-        from permissions_rbac.catalogue import ROLE_SLUG_EDITOR
-        from permissions_rbac.models import DataroomRole
-        from permissions_rbac.seed import ensure_default_roles_for_organization
-
-        ensure_default_roles_for_organization(request.user.organization)
-        if dataroom_role_id:
-            dataroom_role = DataroomRole.objects.filter(
-                id=dataroom_role_id,
-                organization=request.user.organization,
-            ).first()
-        else:
-            dataroom_role = DataroomRole.objects.filter(
-                organization=request.user.organization,
-                slug=ROLE_SLUG_EDITOR,
-            ).first()
+        from .views import _resolve_permission_group
+        permission_group = _resolve_permission_group(
+            request.user.organization,
+            serializer.validated_data.get('permission_group_id'),
+        )
 
         users_to_add = []
         if email:
@@ -365,12 +354,9 @@ class AdminDataroomViewSet(viewsets.ModelViewSet):
                     defaults={
                         'invited_by': request.user,
                         'role': DataroomCollaborator.ROLE_COLLABORATOR,
-                        'dataroom_role': dataroom_role,
+                        'permission_group': permission_group,
                     },
                 )
-                if not created and dataroom_role:
-                    collab.dataroom_role = dataroom_role
-                    collab.save(update_fields=['dataroom_role', 'updated_at'])
                 if created:
                     created_collaborators.append(collab)
 
@@ -407,6 +393,7 @@ class AdminDataroomViewSet(viewsets.ModelViewSet):
             )
 
         collaborator.delete()
+        clear_folder_access_for_user(dataroom, user_id)
         return Response({"detail": "Collaborator removed successfully."}, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['get'], url_path='eligible-collaborators')

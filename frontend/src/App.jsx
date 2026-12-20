@@ -4,13 +4,7 @@ import { Toaster } from 'sonner';
 import './App.css';
 import MainLayout from './components/layout/MainLayout';
 import RequireAuth from './components/auth/RequireAuth';
-import RequireAdminFeature, {
-  RequireDocumentAnalyticsFeature,
-  RequireDocumentsFeature,
-  RequireFileRequestsFeature,
-  RequireSignaturesFeature,
-  RequireTrashFeature,
-} from './featuregates/RequireAdminFeature';
+import RequireAdminFeature, { RequireFileRequestsFeature } from './featuregates/RequireAdminFeature';
 import { UploadProvider } from './contexts/UploadProvider';
 import { UserProvider } from './contexts/UserProvider';
 import { BrandingProvider } from './contexts/BrandingProvider';
@@ -59,8 +53,7 @@ const AdminUsersPage = lazyNamed(() => import('./pages/AdminUsersPage'), 'AdminU
 const AdminUserDetailPage = lazyNamed(() => import('./pages/AdminUserDetailPage'), 'AdminUserDetailPage');
 const AdminDataroomsPage = lazyNamed(() => import('./pages/AdminDataroomsPage'), 'AdminDataroomsPage');
 const AdminRolesPage = lazyNamed(() => import('./pages/AdminRolesPage'), 'AdminRolesPage');
-const AdminRoleEditPage = lazyNamed(() => import('./pages/AdminRoleEditPage'), 'AdminRoleEditPage');
-const AdminRbacPage = lazyNamed(() => import('./pages/AdminRbacPage'), 'AdminRbacPage');
+const AdminDataroomPermissionsPage = lazyNamed(() => import('./pages/AdminDataroomPermissionsPage'), 'AdminDataroomPermissionsPage');
 const AdminSecurityAlertsPage = lazyNamed(() => import('./pages/AdminSecurityAlertsPage'), 'AdminSecurityAlertsPage');
 
 // E-signature routes
@@ -103,33 +96,12 @@ function App() {
                 </Route>
                 <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
                   <Route path="/" element={<HomePage />} />
-                  <Route
-                    path="/documents"
-                    element={
-                      <RequireDocumentsFeature>
-                        <DocumentsPage />
-                      </RequireDocumentsFeature>
-                    }
-                  />
-                  <Route
-                    path="/documents/folders/:folderId"
-                    element={
-                      <RequireDocumentsFeature>
-                        <DocumentsPage />
-                      </RequireDocumentsFeature>
-                    }
-                  />
+                  <Route path="/documents" element={<DocumentsPage />} />
+                  <Route path="/documents/folders/:folderId" element={<DocumentsPage />} />
                   <Route path="/documents/:documentId" element={<DocumentPage />} />
                   <Route path="/documents/:documentId/versions" element={<DocumentVersionsPage />} />
                   <Route path="/documents/:documentId/links/:linkId" element={<ShareLinkAnalyticsPage />} />
-                  <Route
-                    path="/trash"
-                    element={
-                      <RequireTrashFeature>
-                        <TrashPage />
-                      </RequireTrashFeature>
-                    }
-                  />
+                  <Route path="/trash" element={<TrashPage />} />
                   <Route path="/datarooms" element={<DataroomsPage />} />
                   <Route path="/datarooms/:dataroomId" element={<DataroomPage />} />
                   <Route
@@ -148,22 +120,8 @@ function App() {
                       </RequireFileRequestsFeature>
                     }
                   />
-                  <Route
-                    path="/analytics/links"
-                    element={
-                      <RequireDocumentAnalyticsFeature>
-                        <AllLinksPage />
-                      </RequireDocumentAnalyticsFeature>
-                    }
-                  />
-                  <Route
-                    path="/analytics/view-sessions"
-                    element={
-                      <RequireDocumentAnalyticsFeature>
-                        <AllViewSessionsPage />
-                      </RequireDocumentAnalyticsFeature>
-                    }
-                  />
+                  <Route path="/analytics/links" element={<AllLinksPage />} />
+                  <Route path="/analytics/view-sessions" element={<AllViewSessionsPage />} />
                   <Route
                     path="/automations"
                     element={
@@ -172,22 +130,8 @@ function App() {
                       </RequireAdminFeature>
                     }
                   />
-                  <Route
-                    path="/signatures"
-                    element={
-                      <RequireSignaturesFeature>
-                        <SignatureRequestsPage />
-                      </RequireSignaturesFeature>
-                    }
-                  />
-                  <Route
-                    path="/signatures/:requestId"
-                    element={
-                      <RequireSignaturesFeature>
-                        <SignatureRequestDetailPage />
-                      </RequireSignaturesFeature>
-                    }
-                  />
+                  <Route path="/signatures" element={<SignatureRequestsPage />} />
+                  <Route path="/signatures/:requestId" element={<SignatureRequestDetailPage />} />
                   <Route path="/settings" element={<UserSettingsPage />} />
                   <Route path="/settings/password" element={<PasswordSettingsPage />} />
                   <Route path="/settings/integrations" element={<IntegrationsSettingsPage />} />
@@ -203,10 +147,9 @@ function App() {
                   <Route path="/admin/branding" element={<RequireAuth adminOnly><AdminBrandingPage /></RequireAuth>} />
                   <Route path="/admin/users" element={<RequireAuth adminOnly><AdminUsersPage /></RequireAuth>} />
                   <Route path="/admin/roles" element={<RequireAuth adminOnly><AdminRolesPage /></RequireAuth>} />
-                  <Route path="/admin/roles/:roleId" element={<RequireAuth adminOnly><AdminRoleEditPage /></RequireAuth>} />
-                  <Route path="/admin/rbac" element={<RequireAuth adminOnly><AdminRbacPage /></RequireAuth>} />
                   <Route path="/admin/users/:userId" element={<RequireAuth adminOnly><AdminUserDetailPage /></RequireAuth>} />
                   <Route path="/admin/datarooms" element={<RequireAuth adminOnly><AdminDataroomsPage /></RequireAuth>} />
+                  <Route path="/admin/dataroom-permissions" element={<RequireAuth adminOnly><AdminDataroomPermissionsPage /></RequireAuth>} />
                   <Route path="/admin/login-activity" element={<RequireAuth adminOnly><AdminLoginActivityPage /></RequireAuth>} />
                   <Route path="/admin/security-alerts" element={<RequireAuth adminOnly><AdminSecurityAlertsPage /></RequireAuth>} />
                   <Route path="*" element={<NotFoundPage />} />

@@ -23,12 +23,13 @@ from core.pagination import AdminPagination, StandardResultsSetPagination
 from core.permissions import APIKeyTierPermission, IsAdmin
 from datarooms.models import Dataroom, DataroomCollaborator
 from datarooms.serializers import DataroomSerializer
-from documents.models import Document
+from documents.models import Document, Folder
 from documents.services import recalculate_user_document_size
 from filerequests.models import SecurityThreatEvent
 from sharelinks.models import ShareLink, ViewSession
 from sharelinks.serializers import ShareLinkSerializer
 from core.services import blacklist_all_user_tokens
+from .admin_user_report import build_user_dataroom_access_report
 from .models import AppConfiguration, LoginActivity, Organization
 from .settings_registry import (DEFAULT_SETTINGS, coerce_to_typed_value,
                                 deserialize_db_value, serialize_typed_to_db_value)
@@ -139,9 +140,17 @@ class AdminUserDetailSerializer(AdminUserSerializer):
     total_links = serializers.SerializerMethodField()
     total_datarooms = serializers.SerializerMethodField()
     total_views = serializers.SerializerMethodField()
+    last_login_at = serializers.SerializerMethodField()
+    personal_document_count = serializers.SerializerMethodField()
 
     class Meta(AdminUserSerializer.Meta):
-        fields = AdminUserSerializer.Meta.fields + ['total_links', 'total_datarooms', 'total_views']
+        fields = AdminUserSerializer.Meta.fields + [
+            'total_links',
+            'total_datarooms',
+            'total_views',
+            'last_login_at',
+            'personal_document_count',
+        ]
 
     @extend_schema_field(serializers.IntegerField())
     def get_total_links(self, obj) -> int:
@@ -154,6 +163,17 @@ class AdminUserDetailSerializer(AdminUserSerializer):
     @extend_schema_field(serializers.IntegerField())
     def get_total_views(self, obj) -> int:
         return ViewSession.objects.filter(share_link__created_by=obj).count()
+
+    @extend_schema_field(serializers.DateTimeField(allow_null=True))
+    def get_last_login_at(self, obj):
+        activity = LoginActivity.objects.filter(user=obj).order_by('-created_at').first()
+        return activity.created_at if activity else None
+
+    @extend_schema_field(serializers.IntegerField())
+    def get_personal_document_count(self, obj) -> int:
+        return Document.objects.active().filter(created_by=obj).exclude(
+            folder__folder_type=Folder.FOLDER_TYPE_VAULT
+        ).count()
 
 
 AdminUserPagination = AdminPagination
@@ -399,6 +419,11 @@ class AdminUserViewSet(viewsets.ModelViewSet):
 
         serializer = ShareLinkSerializer(queryset, many=True, context=self.get_serializer_context())
         return Response(serializer.data)
+
+    @action(detail=True, methods=['get'], url_path='dataroom-access')
+    def dataroom_access(self, request, pk=None):
+        user = self.get_object()
+        return Response(build_user_dataroom_access_report(user))
 
     @action(detail=True, methods=['get'], url_path='datarooms')
     def datarooms(self, request, pk=None):

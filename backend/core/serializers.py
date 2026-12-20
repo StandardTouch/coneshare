@@ -12,9 +12,7 @@ from drf_spectacular.utils import extend_schema_field
 
 from core.models import APIKey, AppConfiguration, LoginActivity, Organization, UserGroup
 from core.services import blacklist_all_user_tokens, get_dynamic_setting
-from permissions_rbac.admin_user_role import OrganizationRoleAdminUserMixin
-from permissions_rbac.catalogue import PERM_CREATE_DATAROOM
-from permissions_rbac.services import has_site_perm
+from rolelabels.serializers import RoleLabelAdminUserMixin
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -79,7 +77,6 @@ class UserSerializer(serializers.ModelSerializer):
     avatar_url = serializers.SerializerMethodField()
     file_size_quota_mb = serializers.SerializerMethodField()
     max_files_per_upload = serializers.SerializerMethodField()
-    can_create_dataroom = serializers.SerializerMethodField()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -92,12 +89,12 @@ class UserSerializer(serializers.ModelSerializer):
             'id', 'email', 'name', 'role', 'organization',
             'avatar', 'avatar_url', 'language', 'date_joined', 'updated_at',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
-            'is_superuser', 'is_active', 'can_create_dataroom',
+            'is_superuser', 'is_active'
         ]
         read_only_fields = [
             'id', 'email', 'role', 'organization', 'date_joined', 'updated_at', 'avatar_url',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
-            'is_superuser', 'is_active', 'can_create_dataroom',
+            'is_superuser', 'is_active'
         ]
         extra_kwargs = {
             'avatar': {'write_only': True, 'required': False}
@@ -124,10 +121,6 @@ class UserSerializer(serializers.ModelSerializer):
             self._max_files_per_upload = get_dynamic_setting('MAX_FILES_PER_UPLOAD')
         return self._max_files_per_upload
 
-    @extend_schema_field(serializers.BooleanField())
-    def get_can_create_dataroom(self, obj) -> bool:
-        return has_site_perm(obj, PERM_CREATE_DATAROOM)
-
     def create(self, validated_data):
         """
         Create and return a new user.
@@ -153,7 +146,7 @@ class UserSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class AdminUserSerializer(OrganizationRoleAdminUserMixin, UserSerializer):
+class AdminUserSerializer(RoleLabelAdminUserMixin, UserSerializer):
     """Serializer for admin management of organization users."""
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     send_invite = serializers.BooleanField(write_only=True, required=False, default=False)
@@ -161,7 +154,6 @@ class AdminUserSerializer(OrganizationRoleAdminUserMixin, UserSerializer):
     class Meta(UserSerializer.Meta):
         fields = [
             'id', 'email', 'name', 'role', 'organization', 'password', 'send_invite',
-            # organization_role* and role_label* are declared in OrganizationRoleAdminUserMixin.get_fields().
             'avatar', 'avatar_url', 'language', 'date_joined', 'updated_at',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
             'is_superuser', 'is_active'
@@ -217,7 +209,7 @@ class AdminUserSerializer(OrganizationRoleAdminUserMixin, UserSerializer):
         return super().validate(attrs)
 
     def create(self, validated_data):
-        organization_role_id, clear_role = OrganizationRoleAdminUserMixin.extract_organization_role_side_effects(
+        role_label_id, clear_label = RoleLabelAdminUserMixin.extract_role_label_side_effects(
             validated_data
         )
         send_invite = validated_data.pop('send_invite', False)
@@ -229,9 +221,12 @@ class AdminUserSerializer(OrganizationRoleAdminUserMixin, UserSerializer):
 
                 user = create_user_with_invite(validated_data, request)
             else:
-                user = UserSerializer.create(self, validated_data)
-            OrganizationRoleAdminUserMixin.apply_organization_role_side_effects(
-                user, organization_role_id, clear_role
+                password = validated_data.pop('password', None)
+                if password:
+                    validated_data['password'] = password
+                user = super(RoleLabelAdminUserMixin, self).create(validated_data)
+            RoleLabelAdminUserMixin.apply_role_label_side_effects(
+                user, role_label_id, clear_label
             )
         return user
 
@@ -242,13 +237,11 @@ class AdminUserSerializer(OrganizationRoleAdminUserMixin, UserSerializer):
         validated_data.pop('email', None)
         validated_data.pop('password', None)
         validated_data.pop('send_invite', None)
-        organization_role_id, clear_role = OrganizationRoleAdminUserMixin.extract_organization_role_side_effects(
+        role_label_id, clear_label = RoleLabelAdminUserMixin.extract_role_label_side_effects(
             validated_data
         )
         user = super(UserSerializer, self).update(instance, validated_data)
-        OrganizationRoleAdminUserMixin.apply_organization_role_side_effects(
-            user, organization_role_id, clear_role
-        )
+        RoleLabelAdminUserMixin.apply_role_label_side_effects(user, role_label_id, clear_label)
         return user
 
 

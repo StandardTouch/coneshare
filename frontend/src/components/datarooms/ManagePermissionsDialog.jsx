@@ -46,7 +46,7 @@ const buildTree = (items) => {
 };
 
 // --- Recursive Row Component ---
-function PermissionRow({ item, level, settings, onSettingChange, onBulkSettingChange, expandedFolders, toggleFolder, isSaving = false, itemCanModify = true }) {
+function PermissionRow({ item, level, settings, onSettingChange, onBulkSettingChange, expandedFolders, toggleFolder, isSaving = false }) {
   const { t } = useTranslation();
   const setting = settings[item.id];
   const isFolder = item.type === 'folder';
@@ -56,7 +56,7 @@ function PermissionRow({ item, level, settings, onSettingChange, onBulkSettingCh
     return null;
   }
 
-  const controlsDisabled = isSaving || !itemCanModify;
+  const controlsDisabled = isSaving;
 
   const handleCheckboxChange = (key, checked) => {
     if (controlsDisabled) return;
@@ -127,7 +127,6 @@ function PermissionRow({ item, level, settings, onSettingChange, onBulkSettingCh
           expandedFolders={expandedFolders}
           toggleFolder={toggleFolder}
           isSaving={isSaving}
-          itemCanModify={child.can_modify !== false}
         />
       ))}
     </>
@@ -293,7 +292,6 @@ export function ManagePermissionsDialog({ isOpen, onOpenChange, link, onSuccess 
                    expandedFolders={expandedFolders}
                    toggleFolder={toggleFolder}
                    isSaving={isSaving}
-                   itemCanModify={item.can_modify !== false}
                  />
               ))
             )}

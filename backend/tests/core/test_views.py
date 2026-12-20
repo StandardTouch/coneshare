@@ -290,6 +290,8 @@ def test_public_settings_branding(api_client, organization):
     assert response.data['terms_url'] == "https://publicbrandtest.com/terms"
     assert response.data['privacy_policy_url'] == "https://publicbrandtest.com/privacy"
     assert 'brand_logo_url' in response.data
+    assert 'dataroom_create_admin_only' in response.data
+    assert response.data['dataroom_create_admin_only'] is True
 
 
 @pytest.mark.django_db

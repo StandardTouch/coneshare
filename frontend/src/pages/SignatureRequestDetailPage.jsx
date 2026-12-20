@@ -38,7 +38,7 @@ export default function SignatureRequestDetailPage() {
   const { requestId } = useParams();
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
-  const { setBreadcrumbs } = useBreadcrumb();
+  const { setBreadcrumbData } = useBreadcrumb();
 
   const load = useCallback(async () => {
     try {
@@ -57,12 +57,13 @@ export default function SignatureRequestDetailPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!request) return;
-    setBreadcrumbs([
-      { label: 'Signatures', href: '/signatures' },
-      { label: request.title || 'Request detail' },
-    ]);
-  }, [request, setBreadcrumbs]);
+    if (!request) return undefined;
+    setBreadcrumbData({
+      folder: null,
+      documentName: request.title || 'Request detail',
+    });
+    return () => setBreadcrumbData(null);
+  }, [request, setBreadcrumbData]);
 
   if (loading) {
     return <div className="container mx-auto p-6 text-muted-foreground">Loading…</div>;

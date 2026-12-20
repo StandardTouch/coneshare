@@ -14,6 +14,8 @@ vi.mock('../../../services/api', () => ({
   getAdminEligibleCollaborators: vi.fn(),
   addAdminDataroomCollaborators: vi.fn(),
   removeAdminDataroomCollaborator: vi.fn(),
+  getDataroomPermissionGroups: vi.fn(),
+  updateDataroomCollaboratorGroup: vi.fn(),
 }));
 
 let mockCurrentUser = { id: 'u1', name: 'Alice Owner', email: 'alice@example.com', role: 'member' };
@@ -84,6 +86,13 @@ describe('ManageCollaboratorsDialog', () => {
     });
 
     api.removeAdminDataroomCollaborator.mockResolvedValue({});
+    api.getDataroomPermissionGroups.mockResolvedValue({
+      data: [
+        { id: 'g-viewer', name: 'Viewer', slug: 'viewer', permissions: {}, permission_groups: [] },
+        { id: 'g-editor', name: 'Editor', slug: 'editor', permissions: {}, permission_groups: [] },
+      ],
+    });
+    api.updateDataroomCollaboratorGroup.mockResolvedValue({ data: {} });
   });
 
   it('renders owner and current collaborators list', async () => {
@@ -132,6 +141,7 @@ describe('ManageCollaboratorsDialog', () => {
     await waitFor(() => {
       expect(api.addDataroomCollaborators).toHaveBeenCalledWith('dr_123', {
         user_ids: ['u3'],
+        permission_group_id: 'g-viewer',
       });
       expect(mockUpdated).toHaveBeenCalled();
     });
@@ -166,6 +176,7 @@ describe('ManageCollaboratorsDialog', () => {
     await waitFor(() => {
       expect(api.addAdminDataroomCollaborators).toHaveBeenCalledWith('dr_123', {
         user_ids: ['u3'],
+        permission_group_id: 'g-viewer',
       });
       expect(mockUpdated).toHaveBeenCalled();
     });

@@ -86,4 +86,43 @@ describe('AdminSettingsPage typed inputs', () => {
       expect(api.updateAdminSetting).toHaveBeenCalledWith('MAX_FILES_PER_UPLOAD', 20)
     })
   })
+
+  it('renders dataroom create admin-only toggle under Features and saves the new value', async () => {
+    api.getAdminSettings.mockResolvedValue({
+      data: [
+        {
+          key: 'DATAROOM_CREATE_ADMIN_ONLY',
+          value: true,
+          value_type: 'bool',
+          raw_value: 'true',
+          description: 'Only organization admins can create datarooms.',
+        },
+      ],
+    })
+    api.updateAdminSetting.mockResolvedValue({
+      data: {
+        key: 'DATAROOM_CREATE_ADMIN_ONLY',
+        value: false,
+        value_type: 'bool',
+        raw_value: 'false',
+      },
+    })
+
+    render(
+      <MemoryRouter>
+        <AdminSettingsPage />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('Features')).toBeInTheDocument()
+    expect(screen.getByText(/DATAROOM_CREATE_ADMIN_ONLY/)).toBeInTheDocument()
+    const toggle = await screen.findByRole('switch')
+    expect(toggle).toHaveAttribute('data-state', 'checked')
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+
+    await waitFor(() => {
+      expect(api.updateAdminSetting).toHaveBeenCalledWith('DATAROOM_CREATE_ADMIN_ONLY', false)
+    })
+  })
 })

@@ -80,7 +80,7 @@ describe('DataroomPage', () => {
     const mockDataroomRoot = {
         id: 'dr123',
         name: 'Test Dataroom',
-        created_by: { id: 'u1', email: 'test@example.com', name: 'Test' },
+        created_by: 'u1',
         current_user_role: 'owner',
         items: [
             { id: 'folder1', type: 'folder', name: 'Sub Folder', updated_at: '2023-01-01T12:00:00Z', ancestors: [] },
@@ -591,6 +591,24 @@ describe('DataroomPage', () => {
                     expect(api.getDataroom).toHaveBeenCalledTimes(2);
                 });
             });
+
+            it('should open folder access for a folder', async () => {
+                api.getDataroomCollaborators.mockResolvedValue({
+                    data: { collaborators: [{ user: { id: 'u2', name: 'Alex Collaborator', email: 'alex@example.com' } }] },
+                });
+                api.getDataroomFolderAccess.mockResolvedValue({ data: { mode: 'all', collaborators: [] } });
+                const user = userEvent.setup();
+                renderComponent();
+
+                const folderRow = await screen.findByText('Sub Folder').then(el => el.closest('[data-testid^="draggable-item-"]'));
+                const menuTrigger = within(folderRow).getByRole('button', { name: /actions for/i });
+                await user.click(menuTrigger);
+
+                const accessMenuItem = await screen.findByRole('menuitem', { name: /folder access/i });
+                await user.click(accessMenuItem);
+
+                expect(await screen.findByRole('dialog', { name: /folder access/i })).toBeInTheDocument();
+            });
         });
     });
 
@@ -710,22 +728,6 @@ describe('DataroomPage', () => {
             api.deleteShareLink.mockResolvedValue({});
         });
 
-        it('hides the share links tab when the room cannot be shared', async () => {
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'someone-else', email: 'owner@example.com', name: 'Owner' },
-                    current_user_role: 'collaborator',
-                    can_share: false,
-                    current_user_permissions: { can_share_dataroom: false },
-                },
-            });
-            renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-            expect(screen.queryByRole('tab', { name: /links|share links/i })).not.toBeInTheDocument();
-            expect(api.getShareLinksForDataroom).not.toHaveBeenCalled();
-        });
-
         it('fetches and displays links and view sessions when tab is clicked', async () => {
             const user = userEvent.setup();
             renderComponent();
@@ -814,6 +816,31 @@ describe('DataroomPage', () => {
             expect(screen.getByText('Q&A is disabled for this dataroom.')).toBeInTheDocument();
         });
 
+        it('hides create link for collaborators who do not own the dataroom', async () => {
+            const user = userEvent.setup();
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...mockDataroomRoot,
+                    created_by: 'owner_user',
+                    current_user_role: 'collaborator',
+                    current_user_permissions: {
+                        documents_tab: true,
+                        links_tab: true,
+                        qna_tab: true,
+                        settings_tab: false,
+                        create_link: false,
+                    },
+                },
+            });
+            renderComponent();
+            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
+
+            const linksTab = await screen.findByRole('tab', { name: /links|share links/i });
+            await user.click(linksTab);
+
+            expect(screen.queryByRole('button', { name: /create link/i })).not.toBeInTheDocument();
+        });
+
         it('should open the link sheet when "Create Link" is clicked', async () => {
             const user = userEvent.setup();
             renderComponent();
@@ -896,84 +923,6 @@ describe('DataroomPage', () => {
 
             expect(await screen.findByText('test10@example.com')).toBeInTheDocument();
             expect(screen.queryByText('test0@example.com')).not.toBeInTheDocument();
-        });
-    });
-
-    describe('Granular upload permissions', () => {
-        it('shows upload files only when collaborator has upload_files but not folder or add content', async () => {
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'owner' },
-                    collaborators: [{ user: { id: 'u1' } }],
-                    current_user_permissions: {
-                        can_upload: true,
-                        can_upload_files: true,
-                        can_upload_folder: false,
-                        can_upload_add_from_content: false,
-                        can_create_folder: false,
-                    },
-                },
-            });
-            const { container } = renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-
-            expect(screen.getByRole('button', { name: /upload/i })).toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /add content/i })).not.toBeInTheDocument();
-            expect(container.querySelector('input[type="file"][multiple]')).toBeInTheDocument();
-            expect(container.querySelector('input[webkitdirectory]')).not.toBeInTheDocument();
-        });
-
-        it('shows Google Drive in the upload menu only when upload from drive is granted', async () => {
-            api.getCloudProviders.mockResolvedValue({
-                data: [{ name: 'google_drive', display_name: 'Google Drive', is_connected: true }],
-            });
-            api.getCloudConnections.mockResolvedValue({ data: [] });
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'owner' },
-                    collaborators: [{ user: { id: 'u1' } }],
-                    current_user_permissions: {
-                        can_upload_files: true,
-                        can_upload_folder: false,
-                        can_upload_add_from_content: false,
-                        can_upload_from_drive: true,
-                        can_create_folder: false,
-                    },
-                },
-            });
-            const user = userEvent.setup();
-            renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-            await user.click(screen.getByRole('button', { name: /upload/i }));
-            expect(await screen.findByText('Google Drive')).toBeInTheDocument();
-        });
-
-        it('hides Google Drive when upload from drive is not granted', async () => {
-            api.getCloudProviders.mockResolvedValue({
-                data: [{ name: 'google_drive', display_name: 'Google Drive', is_connected: true }],
-            });
-            api.getDataroom.mockResolvedValue({
-                data: {
-                    ...mockDataroomRoot,
-                    created_by: { id: 'owner' },
-                    collaborators: [{ user: { id: 'u1' } }],
-                    current_user_permissions: {
-                        can_upload_files: true,
-                        can_upload_folder: true,
-                        can_upload_add_from_content: true,
-                        can_upload_from_drive: false,
-                        can_create_folder: false,
-                    },
-                },
-            });
-            const user = userEvent.setup();
-            renderComponent();
-            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
-            await user.click(screen.getByRole('button', { name: /upload/i }));
-            expect(await screen.findByText('Files')).toBeInTheDocument();
-            expect(screen.queryByText('Google Drive')).not.toBeInTheDocument();
         });
     });
 
@@ -1356,6 +1305,176 @@ describe('DataroomPage', () => {
 
             // The banner should no longer be rendered
             expect(screen.queryByAltText('Only Slide')).not.toBeInTheDocument();
+        });
+    });
+
+    describe('Permission group UI gates', () => {
+        const collaboratorRoom = {
+            ...mockDataroomRoot,
+            created_by: 'owner_user',
+            current_user_role: 'collaborator',
+        };
+
+        it('hides copy and preview when copy preview permission is off', async () => {
+            const user = userEvent.setup();
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        links_tab: true,
+                        copy_preview_link: false,
+                        view_link_analytics: false,
+                    },
+                },
+            });
+            api.getShareLinksForDataroom.mockResolvedValue({
+                data: [{ id: 'link1', name: 'Test Link', slug: 'slug1', is_active: true, view_count: 0, created_at: '2023-01-01T12:00:00Z', last_viewed_at: null, recent_view_sessions: [] }],
+            });
+            renderComponent();
+            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
+
+            await user.click(await screen.findByRole('tab', { name: /links|share links/i }));
+            expect(await screen.findByText('Test Link')).toBeInTheDocument();
+            expect(screen.queryByTestId('copyable-link-div-slug1')).not.toBeInTheDocument();
+
+            const actionButton = screen.queryByRole('button', { name: /actions/i });
+            if (actionButton) {
+                await user.click(actionButton);
+            }
+            expect(screen.queryByRole('menuitem', { name: /preview/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('menuitem', { name: /copy link/i })).not.toBeInTheDocument();
+        });
+
+        it('does not fetch link analytics when that permission is off', async () => {
+            const user = userEvent.setup();
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        links_tab: true,
+                        view_link_analytics: false,
+                    },
+                },
+            });
+            renderComponent();
+            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
+
+            await user.click(await screen.findByRole('tab', { name: /links|share links/i }));
+            await waitFor(() => {
+                expect(api.getShareLinksForDataroom).toHaveBeenCalled();
+            });
+            expect(api.getDataroomStats).not.toHaveBeenCalled();
+            expect(api.getDataroomViewSessions).not.toHaveBeenCalled();
+        });
+
+        it('hides delete and manage permissions when only edit link is allowed', async () => {
+            const user = userEvent.setup();
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        links_tab: true,
+                        edit_link: true,
+                        delete_link: false,
+                        manage_link_permissions: false,
+                        copy_preview_link: true,
+                    },
+                },
+            });
+            api.getShareLinksForDataroom.mockResolvedValue({
+                data: [{ id: 'link1', name: 'Test Link', slug: 'slug1', is_active: true, view_count: 0, created_at: '2023-01-01T12:00:00Z', last_viewed_at: null, recent_view_sessions: [] }],
+            });
+            renderComponent();
+            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
+
+            await user.click(await screen.findByRole('tab', { name: /links|share links/i }));
+            const linksTable = (await screen.findByRole('columnheader', { name: /settings/i })).closest('table');
+            const row = within(linksTable).getByText('Test Link').closest('tr');
+            await user.click(within(row).getByRole('button', { name: /actions/i }));
+
+            expect(await screen.findByRole('menuitem', { name: /edit/i })).toBeInTheDocument();
+            expect(screen.queryByRole('menuitem', { name: /delete/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('menuitem', { name: /manage permissions/i })).not.toBeInTheDocument();
+        });
+
+        it('hides star when star permission is off even if upload is on', async () => {
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        upload: true,
+                        star: false,
+                    },
+                },
+            });
+            renderComponent();
+            expect(await screen.findByText('Root Document')).toBeInTheDocument();
+            expect(screen.queryByLabelText('Star Root Document')).not.toBeInTheDocument();
+        });
+
+        it('hides rename on items the collaborator does not own when rename is own', async () => {
+            const user = userEvent.setup();
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        upload: true,
+                        rename: 'own',
+                    },
+                    items: [
+                        { id: 'ddoc1', type: 'document', document_id: 'doc1', name: 'Root Document', updated_at: '2023-01-01T12:00:00Z', created_by: { id: 'owner_user' } },
+                    ],
+                },
+            });
+            renderComponent();
+            const docRow = await screen.findByText('Root Document').then(el => el.closest('[data-testid^="draggable-item-"]'));
+            const actionsButton = within(docRow).queryByRole('button', { name: /actions for/i });
+            if (actionsButton) {
+                await user.click(actionsButton);
+            }
+            expect(screen.queryByRole('menuitem', { name: /rename/i })).not.toBeInTheDocument();
+        });
+
+        it('does not open settings from the URL when settings tab is off', async () => {
+            globalSearchParams = new URLSearchParams('tab=settings');
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        settings_tab: false,
+                    },
+                },
+            });
+            renderComponent();
+            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
+            expect(screen.queryByRole('tab', { name: /settings/i })).not.toBeInTheDocument();
+            expect(screen.queryByText(/dataroom name/i)).not.toBeInTheDocument();
+            expect(await screen.findByText('Root Document')).toBeInTheDocument();
+        });
+
+        it('disables branding controls when branding permission is off', async () => {
+            const user = userEvent.setup();
+            api.getDataroom.mockResolvedValue({
+                data: {
+                    ...collaboratorRoom,
+                    current_user_permissions: {
+                        documents_tab: true,
+                        settings_tab: true,
+                        branding: false,
+                    },
+                    logo_mode: 'dataroom',
+                },
+            });
+            renderComponent();
+            expect(await screen.findByRole('heading', { name: 'Test Dataroom' })).toBeInTheDocument();
+            await user.click(await screen.findByRole('tab', { name: /settings/i }));
+            expect(await screen.findByRole('button', { name: /upload logo|replace logo/i })).toBeDisabled();
         });
     });
 });
