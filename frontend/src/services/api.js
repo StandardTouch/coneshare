@@ -757,6 +757,11 @@ export const getAdminUserDetails = (id) => api.get(`/admin/users/${id}/`);
 export const getAdminUserShareLinks = (id, page = 1) => api.get(`/admin/users/${id}/share-links/?page=${page}`);
 export const getAdminUserDatarooms = (id, page = 1) => api.get(`/admin/users/${id}/datarooms/?page=${page}`);
 export const getAdminUserDataroomAccess = (id) => api.get(`/admin/users/${id}/dataroom-access/`);
+export const exportAdminUserDataroomAccess = (id) => {
+  return api.get(`/admin/users/${id}/dataroom-access/export/`, {
+    responseType: 'blob',
+  });
+};
 export const createAdminUser = (data) => api.post('/admin/users/', data);
 export const updateAdminUser = (id, data) => api.patch(`/admin/users/${id}/`, data);
 export const deleteAdminUser = (id) => api.delete(`/admin/users/${id}/`);

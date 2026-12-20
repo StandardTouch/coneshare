@@ -796,6 +796,107 @@ class TestAdminUserDataroomAccessReport:
         response = api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/')
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_admin_can_export_dataroom_access_csv(
+        self, admin_api_client, user, user2, organization
+    ):
+        import csv
+        import io
+        from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument, DataroomFolder, DataroomFolderAccess
+        from datarooms.permission_groups import ensure_default_permission_groups
+        from documents.models import Document
+
+        owned = Dataroom.objects.create(name='Owned Room', organization=organization, created_by=user)
+        shared = Dataroom.objects.create(name='Shared Room', organization=organization, created_by=user2)
+        groups = ensure_default_permission_groups(organization)
+        membership = DataroomCollaborator.objects.create(dataroom=shared, user=user, invited_by=user2)
+        membership.permission_group = groups['editor']
+        membership.save(update_fields=['permission_group', 'updated_at'])
+
+        uploaded = Document.objects.create(
+            name='upload.pdf',
+            organization=organization,
+            created_by=user,
+            status='ready',
+            file_size=2048,
+            type='pdf',
+            content_type='application/pdf',
+        )
+        DataroomDocument.objects.create(dataroom=shared, document=uploaded, name='upload.pdf')
+        restricted = DataroomFolder.objects.create(
+            dataroom=shared, name='Finance', created_by=user2, access_restricted=True
+        )
+        DataroomFolderAccess.objects.create(folder=restricted, user=user)
+
+        response = admin_api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/export/')
+        assert response.status_code == status.HTTP_200_OK
+        assert 'text/csv' in response['Content-Type']
+        assert 'attachment;' in response['Content-Disposition']
+        assert response['Content-Disposition'].endswith('.csv"')
+
+        csv_text = response.content.decode('utf-8-sig')
+        reader = list(csv.reader(io.StringIO(csv_text)))
+        headers = reader[0]
+        assert headers[:11] == [
+            'User name',
+            'User email',
+            'Account role',
+            'Dataroom name',
+            'Access',
+            'Permission group',
+            'Files uploaded',
+            'Upload size',
+            'Upload size (bytes)',
+            'Folder access',
+            'Joined on (UTC)',
+        ]
+        assert 'Upload' in headers
+        assert 'Rename' in headers
+
+        rows = {row[3]: row for row in reader[1:]}
+        owned_row = rows['Owned Room']
+        assert owned_row[0] == (user.name or '')
+        assert owned_row[1] == user.email
+        assert owned_row[4] == 'Owner'
+        assert owned_row[5] == 'Owner'
+        assert owned_row[headers.index('Upload')] == 'On'
+        assert owned_row[headers.index('Rename')] == 'Any'
+
+        shared_row = rows['Shared Room']
+        assert shared_row[4] == 'Collaborator'
+        assert shared_row[5] == 'Editor'
+        assert shared_row[6] == '1'
+        assert shared_row[8] == '2048'
+        assert shared_row[9] == '1 of 1 restricted folders'
+        assert shared_row[headers.index('Upload')] == 'On'
+        assert shared_row[headers.index('Rename')] == 'Own'
+
+        assert owned.name == 'Owned Room'
+
+    def test_admin_export_dataroom_access_csv_header_only_when_user_has_no_rooms(
+        self, admin_api_client, organization
+    ):
+        import csv
+        import io
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        loner = User.objects.create_user(
+            username='norooms@example.com',
+            email='norooms@example.com',
+            password='password',
+            organization=organization,
+            role='member',
+        )
+        response = admin_api_client.get(f'/api/v1/admin/users/{loner.id}/dataroom-access/export/')
+        assert response.status_code == status.HTTP_200_OK
+        reader = list(csv.reader(io.StringIO(response.content.decode('utf-8-sig'))))
+        assert len(reader) == 1
+        assert reader[0][0] == 'User name'
+
+    def test_member_cannot_export_dataroom_access_csv(self, api_client, user):
+        response = api_client.get(f'/api/v1/admin/users/{user.id}/dataroom-access/export/')
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
     def test_user_detail_includes_login_and_personal_file_count(self, admin_api_client, user, organization):
         from core.models import LoginActivity
         from documents.models import Document

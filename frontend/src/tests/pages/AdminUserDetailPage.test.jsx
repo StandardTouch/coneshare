@@ -11,6 +11,7 @@ vi.mock('../../services/api', () => ({
   getAdminUserShareLinks: vi.fn(),
   getAdminUserDatarooms: vi.fn(),
   getAdminUserDataroomAccess: vi.fn(),
+  exportAdminUserDataroomAccess: vi.fn(),
   getAdminSettings: vi.fn(),
   recalculateAdminUserQuota: vi.fn(),
   resetAdminUserPassword: vi.fn(),
@@ -76,7 +77,10 @@ describe('AdminUserDetailPage', () => {
     api.getAdminUserShareLinks.mockResolvedValue({ data: { results: [] } });
     api.getAdminUserDatarooms.mockResolvedValue({ data: { results: [] } });
     api.getAdminUserDataroomAccess.mockResolvedValue({ data: mockAccess });
+    api.exportAdminUserDataroomAccess.mockResolvedValue({ data: new Blob(['csv'], { type: 'text/csv' }) });
     api.getAdminSettings.mockResolvedValue({ data: [] });
+    window.URL.createObjectURL = vi.fn(() => 'blob:access-report');
+    window.URL.revokeObjectURL = vi.fn();
   });
 
   it('renders user details and storage quota info', async () => {
@@ -218,6 +222,24 @@ describe('AdminUserDetailPage', () => {
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledWith(passwordInput.value);
       expect(toast.success).toHaveBeenCalledWith('Password copied to clipboard');
+    });
+  });
+
+  it('exports the dataroom access report as CSV', async () => {
+    render(
+      <MemoryRouter initialEntries={['/admin/users/user-123']}>
+        <Routes>
+          <Route path="/admin/users/:userId" element={<AdminUserDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await screen.findByText('Jane Doe');
+    fireEvent.click(screen.getByRole('button', { name: /export csv/i }));
+
+    await waitFor(() => {
+      expect(api.exportAdminUserDataroomAccess).toHaveBeenCalledWith('user-123');
+      expect(toast.success).toHaveBeenCalledWith('Dataroom access report exported successfully.');
     });
   });
 });

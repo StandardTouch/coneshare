@@ -1175,6 +1175,8 @@
     "userDataroomsDesc": "Secure workspaces created by this user.",
     "dataroomAccessCount": "Dataroom access ({{count}})",
     "dataroomAccessDesc": "Rooms this user owns or joined as a collaborator, with permissions and uploads.",
+    "dataroomAccessExportSuccess": "Dataroom access report exported successfully.",
+    "dataroomAccessExportError": "Failed to export dataroom access report.",
     "ownedRooms": "Owned rooms",
     "joinedRooms": "Joined rooms",
     "dataroomUploads": "Dataroom uploads",

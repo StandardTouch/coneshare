@@ -11,6 +11,7 @@ from datarooms.models import (
     DataroomFolder,
 )
 from datarooms.permission_catalog import (
+    ALL_PERMISSION_KEYS,
     PERMISSION_GROUPS_UI,
     PERMISSION_LABELS,
     SCOPED_PERMISSION_KEYS,
@@ -140,3 +141,68 @@ def build_user_dataroom_access_report(user):
         'uploaded_bytes': uploaded_bytes,
         'results': results,
     }
+
+
+def format_permission_export_value(value):
+    if value == 'own':
+        return 'Own'
+    if value == 'any':
+        return 'Any'
+    if value is True:
+        return 'On'
+    return 'Off'
+
+
+def folder_access_export_label(folder_access):
+    folder_access = folder_access or {}
+    if folder_access.get('mode') == 'restricted':
+        allowed = folder_access.get('allowed_restricted_folder_count') or 0
+        total = folder_access.get('restricted_folder_count') or 0
+        return f'{allowed} of {total} restricted folders'
+    return 'All folders'
+
+
+def dataroom_access_csv_headers():
+    return [
+        'User name',
+        'User email',
+        'Account role',
+        'Dataroom name',
+        'Access',
+        'Permission group',
+        'Files uploaded',
+        'Upload size',
+        'Upload size (bytes)',
+        'Folder access',
+        'Joined on (UTC)',
+        *[PERMISSION_LABELS.get(key, key) for key in ALL_PERMISSION_KEYS],
+    ]
+
+
+def dataroom_access_csv_rows(user, report, format_bytes):
+    rows = []
+    account_role = user.role.capitalize() if user.role else ''
+    for room in report.get('results') or []:
+        permissions = room.get('permissions') or {}
+        joined_at = room.get('joined_at') or ''
+        if joined_at:
+            joined_at = joined_at.replace('T', ' ').replace('+00:00', ' UTC')
+            if joined_at.endswith('Z'):
+                joined_at = joined_at[:-1] + ' UTC'
+        access_role = 'Owner' if room.get('access_role') == 'owner' else 'Collaborator'
+        uploaded_bytes = room.get('uploaded_bytes') or 0
+        rows.append([
+            user.name or '',
+            user.email or '',
+            account_role,
+            room.get('name') or '',
+            access_role,
+            (room.get('permission_group') or {}).get('name') or '',
+            room.get('uploaded_file_count') or 0,
+            format_bytes(uploaded_bytes),
+            uploaded_bytes,
+            folder_access_export_label(room.get('folder_access')),
+            joined_at,
+            *[format_permission_export_value(permissions.get(key)) for key in ALL_PERMISSION_KEYS],
+        ])
+    return rows

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, HardDrive, Link as LinkIcon, FolderOpen, Calendar, Mail, ShieldAlert, RefreshCw, Key, Send, ChevronDown, ChevronRight } from 'lucide-react';
+import { ExternalLink, HardDrive, Link as LinkIcon, FolderOpen, Calendar, Mail, ShieldAlert, RefreshCw, Key, Send, ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import * as api from '../services/api';
@@ -30,6 +30,7 @@ export function AdminUserDetailPage() {
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [inviteEmailEnabled, setInviteEmailEnabled] = useState(false);
   const [isResendingInvite, setIsResendingInvite] = useState(false);
+  const [isExportingAccess, setIsExportingAccess] = useState(false);
 
   const handleResendInvite = async () => {
     setIsResendingInvite(true);
@@ -40,6 +41,28 @@ export function AdminUserDetailPage() {
       toast.error(t('admin.resendInviteFailed'));
     } finally {
       setIsResendingInvite(false);
+    }
+  };
+
+  const handleExportDataroomAccess = async () => {
+    setIsExportingAccess(true);
+    try {
+      const response = await api.exportAdminUserDataroomAccess(userId);
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const safeEmail = (user?.email || 'user').replace(/[^a-zA-Z0-9._-]/g, '_');
+      link.href = url;
+      link.setAttribute('download', `user_dataroom_access_${safeEmail}_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      toast.success(t('admin.dataroomAccessExportSuccess', 'Dataroom access report exported successfully.'));
+    } catch (_error) {
+      toast.error(t('admin.dataroomAccessExportError', 'Failed to export dataroom access report.'));
+    } finally {
+      setIsExportingAccess(false);
     }
   };
 
@@ -405,8 +428,27 @@ export function AdminUserDetailPage() {
       {/* Dataroom access report */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-xl font-bold">{t('admin.dataroomAccessCount', { count: dataroomAccess.results.length })}</CardTitle>
-          <CardDescription>{t('admin.dataroomAccessDesc')}</CardDescription>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle className="text-xl font-bold">{t('admin.dataroomAccessCount', { count: dataroomAccess.results.length })}</CardTitle>
+              <CardDescription>{t('admin.dataroomAccessDesc')}</CardDescription>
+            </div>
+            <Button
+              variant="outline"
+              onClick={handleExportDataroomAccess}
+              disabled={isExportingAccess}
+              aria-label={t('admin.exportCsv', { defaultValue: 'Export CSV' })}
+            >
+              {isExportingAccess ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-4 w-4" />
+              )}
+              {isExportingAccess
+                ? t('admin.exporting', { defaultValue: 'Exporting...' })
+                : t('admin.exportCsv', { defaultValue: 'Export CSV' })}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           <Table>
