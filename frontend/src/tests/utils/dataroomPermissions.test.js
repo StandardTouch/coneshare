@@ -13,6 +13,7 @@ describe('dataroomPermissions', () => {
     const permissions = getDataroomPermissions({ created_by: 'u1' }, owner);
     expect(hasDataroomPermission(permissions, 'upload')).toBe(true);
     expect(hasDataroomPermission(permissions, 'print')).toBe(true);
+    expect(hasDataroomPermission(permissions, 'download')).toBe(true);
     expect(permissions.rename).toBe('any');
   });
 
@@ -24,6 +25,7 @@ describe('dataroomPermissions', () => {
     }, collaborator);
     expect(hasDataroomPermission(permissions, 'upload')).toBe(false);
     expect(hasDataroomPermission(permissions, 'print')).toBe(false);
+    expect(hasDataroomPermission(permissions, 'download')).toBe(false);
     expect(hasDataroomPermission(permissions, 'rename')).toBe(true);
     expect(canActOnDataroomItem(permissions, 'rename', { created_by: { id: 'u2' } }, collaborator)).toBe(true);
     expect(canActOnDataroomItem(permissions, 'rename', { created_by: { id: 'u1' } }, collaborator)).toBe(false);

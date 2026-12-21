@@ -174,6 +174,14 @@ export function DocumentPage() {
         )
     ),
   );
+  const fromDataroomId = searchParams.get('from_dataroom');
+  const canDownload = Boolean(
+    !fromDataroomId
+    || isOwner
+    || isOrgAdmin
+    || isDataroomOwner(dataroomContext?.dataroom, user)
+    || hasDataroomPermission(dataroomPermissions, 'download')
+  );
 
   const fetchViews = useCallback(async () => {
     if (!canManage) return;
@@ -300,9 +308,12 @@ export function DocumentPage() {
   };
 
   const handleDownload = async () => {
+    if (!canDownload) return;
     const toastId = toast.loading('Preparing download...');
     try {
-      const response = await getDocumentDownloadUrl(documentId);
+      const response = fromDataroomId
+        ? await getDocumentDownloadUrl(documentId, fromDataroomId)
+        : await getDocumentDownloadUrl(documentId);
       window.open(response.data.download_url, '_blank');
       toast.success('Download started.', { id: toastId });
     } catch (error) {
@@ -537,6 +548,7 @@ export function DocumentPage() {
         isProcessing={isProcessing}
         cloudProviders={cloudProviders}
         canManage={canManage}
+        canDownload={canDownload}
       />
       <div className="mt-8 space-y-8">
         <Stats stats={stats} />

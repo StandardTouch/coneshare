@@ -244,7 +244,11 @@ export const promoteDocumentVersion = (documentId, versionId) =>
 export const getDocumentVersions = (documentId, page = 1) =>
   api.get(`/documents/${documentId}/versions/`, { params: { page } });
 
-export const getDocumentDownloadUrl = (id) => api.get(`/documents/${id}/download/`);
+export const getDocumentDownloadUrl = (id, dataroomId = null) => {
+  const params = {};
+  if (dataroomId) params.dataroom_id = dataroomId;
+  return api.get(`/documents/${id}/download/`, { params });
+};
 
 export const getDocumentDetails = (id) => api.get(`/documents/${id}/`);
 

@@ -35,6 +35,7 @@ export function DocumentHeader({
   isProcessing,
   cloudProviders = [],
   canManage = true,
+  canDownload = true,
 }) {
   const { t } = useTranslation();
   const { esignEnabled } = useBranding();
@@ -268,7 +269,9 @@ export function DocumentHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={onDownload}>{t('documents.download')}</DropdownMenuItem>
+              {canDownload && (
+                <DropdownMenuItem onSelect={onDownload}>{t('documents.download')}</DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onVersionHistory}>{t('documents.versions')}</DropdownMenuItem>
               {canManage && (
                 <DropdownMenuItem

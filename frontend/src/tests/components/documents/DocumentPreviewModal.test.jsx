@@ -208,4 +208,35 @@ describe('DocumentPreviewModal', () => {
     expect(screen.queryByTitle('Print document')).not.toBeInTheDocument();
     expect(document.getElementById('share-link-print-protection-styles')).toBeTruthy();
   });
+
+  it('hides download when allow_download is false', async () => {
+    vi.spyOn(api, 'getDocumentPreviewData').mockResolvedValue({
+      data: {
+        name: 'restricted.pdf',
+        type: 'pdf',
+        preview_status: 'ready',
+        preview_mode: 'client_pdf',
+        allow_print: true,
+        allow_download: false,
+        download_url: null,
+        pdf_preview_url: 'https://example.com/preview.pdf',
+        pages: [],
+      },
+    });
+
+    render(
+      <DocumentPreviewModal
+        documentId="doc-download"
+        dataroomId="room-1"
+        isOpen={true}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(api.getDocumentPreviewData).toHaveBeenCalledWith('doc-download', null, 'room-1');
+    });
+    expect(await screen.findByTitle('Print document')).toBeInTheDocument();
+    expect(screen.queryByTitle('Download file')).not.toBeInTheDocument();
+  });
 });
