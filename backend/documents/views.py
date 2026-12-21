@@ -48,7 +48,11 @@ from .services import (
 )
 
 from .renderers import get_renderer
-from datarooms.access import user_can_open_document
+from datarooms.access import user_can_open_document, user_may_print_document
+from sharelinks.link_preview_policy import (
+    effective_preview_mode_for_link,
+    may_expose_client_pdf_preview_url,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -684,6 +688,7 @@ class DocumentPreviewDataView(APIView):
         spreadsheet_preview_url = serializers.CharField(allow_null=True)
         markdown_preview_url = serializers.CharField(allow_null=True)
         download_url = serializers.CharField(allow_null=True)
+        allow_print = serializers.BooleanField()
 
     @extend_schema(
         responses={200: DocumentPreviewResponseSerializer, 400: dict, 404: dict},
@@ -730,8 +735,17 @@ class DocumentPreviewDataView(APIView):
             )
 
         renderer = get_renderer(primary_version)
-        preview_mode = renderer.get_preview_mode(primary_version)
+        engine_preview_mode = renderer.get_preview_mode(primary_version)
         render_status = renderer.enqueue_render_task(primary_version)
+        allow_print = user_may_print_document(
+            request.user,
+            document,
+            dataroom_id=request.query_params.get('dataroom_id'),
+        )
+        preview_mode = effective_preview_mode_for_link(
+            engine_preview_mode,
+            allow_print=allow_print,
+        )
 
         preview_status = preview_status_for_render_status(render_status)
         if preview_mode in {'client_pdf', 'markdown'}:
@@ -745,7 +759,7 @@ class DocumentPreviewDataView(APIView):
         download_url = renderer.get_download_url(document, primary_version, pages_data)
 
         pdf_preview_url = None
-        if preview_mode == 'client_pdf':
+        if may_expose_client_pdf_preview_url(engine_preview_mode, allow_print=allow_print):
             try:
                 pdf_preview_url = fileserver_client.generate_preview_url(
                     primary_version.original_storage_key, is_internal=False
@@ -796,6 +810,7 @@ class DocumentPreviewDataView(APIView):
             "spreadsheet_preview_url": spreadsheet_preview_url,
             "markdown_preview_url": markdown_preview_url,
             "download_url": download_url,
+            "allow_print": allow_print,
         }
 
         return Response(response_data, status=status.HTTP_200_OK)

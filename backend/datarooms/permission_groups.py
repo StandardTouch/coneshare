@@ -7,26 +7,63 @@ from .models import (
     DataroomPermissionGroup,
     DataroomPermissionGroupItem,
 )
-from .permission_catalog import DEFAULT_GROUPS, normalize_permission_map
+from .permission_catalog import (
+    ALL_PERMISSION_KEYS,
+    DEFAULT_GROUPS,
+    SCOPED_PERMISSION_KEYS,
+    empty_permissions,
+    normalize_permission_map,
+)
+
+
+def _item_fields(key, value):
+    enabled = value is True or value in ('own', 'any')
+    scope = value if key in SCOPED_PERMISSION_KEYS else ''
+    return enabled, scope or ''
+
+
+def ensure_missing_permission_keys(group):
+    """Add catalog keys that older groups do not have yet. Existing values stay unchanged."""
+    if group is None:
+        return None
+    existing_keys = set(group.items.values_list('permission_key', flat=True))
+    missing = [key for key in ALL_PERMISSION_KEYS if key not in existing_keys]
+    if not missing:
+        return group
+
+    if group.is_system:
+        spec = next((item for item in DEFAULT_GROUPS if item['slug'] == group.slug), None)
+        defaults = normalize_permission_map(spec['permissions'] if spec else {})
+    else:
+        defaults = empty_permissions()
+
+    for key in missing:
+        enabled, scope = _item_fields(key, defaults[key])
+        DataroomPermissionGroupItem.objects.create(
+            group=group,
+            permission_key=key,
+            enabled=enabled,
+            scope=scope,
+        )
+    return group
 
 
 def _write_group_items(group, permissions):
     normalized = normalize_permission_map(permissions)
     existing = {item.permission_key: item for item in group.items.all()}
     for key, value in normalized.items():
-        enabled = value is True or value in ('own', 'any')
-        scope = value if key in ('rename', 'move', 'remove') else ''
+        enabled, scope = _item_fields(key, value)
         item = existing.get(key)
         if item:
             item.enabled = enabled
-            item.scope = scope or ''
+            item.scope = scope
             item.save(update_fields=['enabled', 'scope', 'updated_at'])
         else:
             DataroomPermissionGroupItem.objects.create(
                 group=group,
                 permission_key=key,
                 enabled=enabled,
-                scope=scope or '',
+                scope=scope,
             )
 
 
@@ -46,6 +83,8 @@ def ensure_default_permission_groups(organization):
         )
         if created or not group.items.exists():
             _write_group_items(group, spec['permissions'])
+        else:
+            ensure_missing_permission_keys(group)
         groups[spec['slug']] = group
     return groups
 

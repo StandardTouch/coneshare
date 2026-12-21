@@ -1,9 +1,19 @@
+from unittest.mock import patch
+
 import pytest
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from core.models import User
-from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument
+from datarooms.access import get_user_dataroom_permissions
+from datarooms.models import (
+    Dataroom,
+    DataroomCollaborator,
+    DataroomDocument,
+    DataroomPermissionGroup,
+    DataroomPermissionGroupItem,
+)
 from datarooms.permission_groups import ensure_default_permission_groups
 from documents.models import Document, DocumentVersion
 from sharelinks.models import ShareLink
@@ -102,7 +112,58 @@ class TestCollaboratorGroupEnforcement:
         permissions = response.data['current_user_permissions']
         assert permissions['documents_tab'] is True
         assert permissions['upload'] is False
+        assert permissions['print'] is False
         assert permissions['rename'] == 'off'
+
+    def test_editor_and_manager_can_print(self, shared_dataroom, collab_user):
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+
+        _assign_group(shared_dataroom, collab_user, 'editor')
+        editor_response = client.get(f'/api/v1/datarooms/{shared_dataroom.id}/')
+        assert editor_response.status_code == status.HTTP_200_OK
+        assert editor_response.data['current_user_permissions']['print'] is True
+
+        _assign_group(shared_dataroom, collab_user, 'manager')
+        manager_response = client.get(f'/api/v1/datarooms/{shared_dataroom.id}/')
+        assert manager_response.status_code == status.HTTP_200_OK
+        assert manager_response.data['current_user_permissions']['print'] is True
+
+    def test_missing_print_key_is_backfilled_without_changing_existing_values(self, organization):
+        groups = ensure_default_permission_groups(organization)
+        viewer = groups['viewer']
+        editor = groups['editor']
+        viewer.items.filter(permission_key='print').delete()
+        editor.items.filter(permission_key='print').delete()
+        upload_item = editor.items.get(permission_key='upload')
+        upload_item.enabled = False
+        upload_item.save(update_fields=['enabled', 'updated_at'])
+
+        ensure_default_permission_groups(organization)
+
+        assert viewer.items.get(permission_key='print').enabled is False
+        assert editor.items.get(permission_key='print').enabled is True
+        assert editor.items.get(permission_key='upload').enabled is False
+
+    def test_custom_group_missing_print_defaults_off(self, shared_dataroom, collab_user, organization):
+        custom = DataroomPermissionGroup.objects.create(
+            organization=organization,
+            name='Custom Print Off',
+            slug='custom-print-off',
+            is_system=False,
+        )
+        DataroomPermissionGroupItem.objects.create(
+            group=custom,
+            permission_key='documents_tab',
+            enabled=True,
+        )
+        membership = DataroomCollaborator.objects.get(dataroom=shared_dataroom, user=collab_user)
+        membership.permission_group = custom
+        membership.save(update_fields=['permission_group', 'updated_at'])
+
+        permissions = get_user_dataroom_permissions(collab_user, shared_dataroom)
+        assert permissions['print'] is False
+        assert custom.items.get(permission_key='print').enabled is False
 
     def test_add_collaborator_assigns_selected_group(self, api_client, dataroom, organization):
         groups = ensure_default_permission_groups(organization)
@@ -272,3 +333,59 @@ class TestCollaboratorGroupEnforcement:
             format='json',
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+class TestDataroomPreviewPrint:
+    def _preview_pdf(self, owner, organization, name='print-check.pdf'):
+        doc = _make_document(name, owner, organization)
+        version = doc.versions.get(is_primary=True)
+        version.type = 'pdf'
+        version.render_status = 'ready'
+        version.save(update_fields=['type', 'render_status', 'updated_at'])
+        return doc
+
+    @override_settings(PDF_PREVIEW_ENGINE='pdfjs')
+    @patch('documents.fileserver.fileserver_client.generate_download_url', return_value='https://mock.fileserver/download.pdf')
+    @patch('documents.views.fileserver_client.generate_preview_url', return_value='https://mock.fileserver/client_pdf.pdf')
+    def test_viewer_preview_withholds_raw_pdf(
+        self, mock_preview_url, _mock_download_url, shared_dataroom, user, collab_user, organization
+    ):
+        doc = self._preview_pdf(user, organization)
+        DataroomDocument.objects.create(dataroom=shared_dataroom, document=doc, name=doc.name)
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+
+        response = client.get(
+            f'/api/v1/documents/{doc.id}/preview-data/',
+            {'dataroom_id': str(shared_dataroom.id)},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['allow_print'] is False
+        assert response.data['preview_mode'] == 'server_pages'
+        assert response.data['pdf_preview_url'] is None
+        assert response.data['download_url']
+        mock_preview_url.assert_not_called()
+
+    @override_settings(PDF_PREVIEW_ENGINE='pdfjs')
+    @patch('documents.fileserver.fileserver_client.generate_download_url', return_value='https://mock.fileserver/download.pdf')
+    @patch('documents.views.fileserver_client.generate_preview_url', return_value='https://mock.fileserver/client_pdf.pdf')
+    def test_editor_preview_allows_print(
+        self, mock_preview_url, _mock_download_url, shared_dataroom, user, collab_user, organization
+    ):
+        _assign_group(shared_dataroom, collab_user, 'editor')
+        doc = self._preview_pdf(user, organization, name='editor-print.pdf')
+        DataroomDocument.objects.create(dataroom=shared_dataroom, document=doc, name=doc.name)
+        client = APIClient()
+        client.force_authenticate(user=collab_user)
+
+        response = client.get(
+            f'/api/v1/documents/{doc.id}/preview-data/',
+            {'dataroom_id': str(shared_dataroom.id)},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['allow_print'] is True
+        assert response.data['preview_mode'] == 'client_pdf'
+        assert response.data['pdf_preview_url'] == 'https://mock.fileserver/client_pdf.pdf'
+        mock_preview_url.assert_called()

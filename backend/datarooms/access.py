@@ -13,7 +13,7 @@ from .permission_catalog import (
     empty_permissions,
     full_access_permissions,
 )
-from .permission_groups import get_viewer_group
+from .permission_groups import ensure_missing_permission_keys, get_viewer_group
 from .utils import is_dataroom_owner, is_dataroom_owner_or_admin
 
 
@@ -48,6 +48,7 @@ def get_user_dataroom_permissions(user, dataroom):
     group = membership.permission_group or get_viewer_group(dataroom.organization)
     if not group:
         return empty_permissions()
+    ensure_missing_permission_keys(group)
     return group.permission_map()
 
 
@@ -129,6 +130,38 @@ def user_can_see_folder(user, folder) -> bool:
         parent_id = current.parent_id
         current = folder_by_id.get(parent_id) if parent_id else None
     return True
+
+
+def user_may_print_document(user, document, dataroom_id=None) -> bool:
+    """Return True when the user may print this document from the current access path."""
+    if not user or not document:
+        return False
+
+    is_admin = (
+        getattr(user, 'role', '') == 'admin'
+        and document.organization_id == getattr(user, 'organization_id', None)
+    )
+    if is_admin or document.created_by_id == getattr(user, 'id', None):
+        return True
+
+    placements = list(
+        DataroomDocument.objects.filter(document=document).select_related('dataroom', 'folder')
+    )
+    if dataroom_id:
+        placements = [
+            item for item in placements
+            if str(item.dataroom_id) == str(dataroom_id)
+        ]
+        if not placements:
+            return False
+
+    if not placements:
+        return True
+
+    return any(
+        user_can_see_document(user, item) and has_dataroom_permission(user, item.dataroom, 'print')
+        for item in placements
+    )
 
 
 def user_can_open_document(user, document) -> bool:

@@ -591,6 +591,7 @@ export function DocumentPage() {
         onOpenChange={setIsPreviewOpen}
         documentId={documentId}
         versionId={null}
+        dataroomId={searchParams.get('from_dataroom')}
       />
       <ConfirmationDialog
         isOpen={isDeleteDialogOpen}

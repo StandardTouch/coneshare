@@ -88,7 +88,24 @@ describe('ManageCollaboratorsDialog', () => {
     api.removeAdminDataroomCollaborator.mockResolvedValue({});
     api.getDataroomPermissionGroups.mockResolvedValue({
       data: [
-        { id: 'g-viewer', name: 'Viewer', slug: 'viewer', permissions: {}, permission_groups: [] },
+        {
+          id: 'g-viewer',
+          name: 'Viewer',
+          slug: 'viewer',
+          permissions: { documents_tab: true, upload: false },
+          permission_groups: [
+            {
+              id: 'tabs',
+              label: 'Tabs',
+              items: [{ key: 'documents_tab', label: 'Documents tab' }],
+            },
+            {
+              id: 'documents',
+              label: 'Documents',
+              items: [{ key: 'upload', label: 'Upload' }],
+            },
+          ],
+        },
         { id: 'g-editor', name: 'Editor', slug: 'editor', permissions: {}, permission_groups: [] },
       ],
     });
@@ -237,5 +254,73 @@ describe('ManageCollaboratorsDialog', () => {
     await user.click(goToSettingsBtn);
     expect(mockOpenChange).toHaveBeenCalledWith(false);
     expect(mockedNavigate).toHaveBeenCalledWith('/datarooms/dr_123?tab=settings');
+  });
+
+  it('shows at most 5 eligible members until the owner searches', async () => {
+    const user = userEvent.setup();
+    const members = [
+      { id: 'u3', name: 'Charlie Colleague', email: 'charlie@example.com' },
+      { id: 'u4', name: 'Dana Member', email: 'dana@example.com' },
+      { id: 'u5', name: 'Evan Member', email: 'evan@example.com' },
+      { id: 'u6', name: 'Fay Member', email: 'fay@example.com' },
+      { id: 'u7', name: 'Gus Member', email: 'gus@example.com' },
+      { id: 'u8', name: 'Hana Member', email: 'hana@example.com' },
+    ];
+    api.getEligibleCollaborators.mockImplementation((_id, query = '') => {
+      const filtered = query
+        ? members.filter((member) => member.name.toLowerCase().includes(query.toLowerCase()))
+        : members;
+      return Promise.resolve({ data: filtered });
+    });
+
+    render(
+      <ManageCollaboratorsDialog
+        isOpen={true}
+        onOpenChange={vi.fn()}
+        dataroom={mockDataroom}
+        onCollaboratorsUpdated={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Charlie Colleague')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Gus Member')).toBeInTheDocument();
+    expect(screen.queryByText('Hana Member')).not.toBeInTheDocument();
+    expect(screen.getByText('Search to see more team members.')).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText(/Search team members/i), 'hana');
+
+    expect(screen.getByText('Hana Member')).toBeInTheDocument();
+    expect(screen.queryByText('Charlie Colleague')).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(api.getEligibleCollaborators).toHaveBeenCalledWith('dr_123', 'hana');
+      expect(screen.getByText('Hana Member')).toBeInTheDocument();
+      expect(screen.queryByText('Charlie Colleague')).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps permission details closed until the toggle is opened', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ManageCollaboratorsDialog
+        isOpen={true}
+        onOpenChange={vi.fn()}
+        dataroom={mockDataroom}
+        onCollaboratorsUpdated={vi.fn()}
+      />
+    );
+
+    const toggle = await screen.findByRole('button', { name: /this group can/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Documents tab')).not.toBeInTheDocument();
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Documents tab')).toBeInTheDocument();
+    expect(screen.getByText('Upload')).toBeInTheDocument();
   });
 });
