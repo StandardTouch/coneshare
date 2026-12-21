@@ -215,6 +215,15 @@ export function ManageCollaboratorsDialog({
 
   const owner = collaboratorsData?.owner || dataroom?.owner;
   const collaboratorsList = collaboratorsData?.collaborators || dataroom?.collaborators || [];
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const matchingEligibleUsers = normalizedSearch
+    ? eligibleUsers.filter((user) => {
+        const name = (user.name || '').toLowerCase();
+        const email = (user.email || '').toLowerCase();
+        return name.includes(normalizedSearch) || email.includes(normalizedSearch);
+      })
+    : eligibleUsers;
+  const visibleEligibleUsers = normalizedSearch ? matchingEligibleUsers : matchingEligibleUsers.slice(0, 5);
 
   return (
     <>
@@ -276,26 +285,10 @@ export function ManageCollaboratorsDialog({
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="collaborator-permission-group">
-                    {t('datarooms.permissionGroup')}
-                  </label>
-                  <Select
-                    id="collaborator-permission-group"
-                    value={selectedGroupId}
-                    onChange={(e) => setSelectedGroupId(e.target.value)}
-                  >
-                    {permissionGroups.map((group) => (
-                      <option key={group.id} value={group.id}>{group.name}</option>
-                    ))}
-                  </Select>
-                  <PermissionGroupPreview group={selectedGroup} />
-                </div>
-
                 {/* Eligible members dropdown / multi-select list */}
-                {eligibleUsers.length > 0 ? (
+                {visibleEligibleUsers.length > 0 ? (
                   <div className="max-h-40 overflow-y-auto rounded-md border bg-background divide-y">
-                    {eligibleUsers.map((u) => {
+                    {visibleEligibleUsers.map((u) => {
                       const isSelected = selectedUserIds.includes(u.id);
                       return (
                         <button
@@ -342,6 +335,27 @@ export function ManageCollaboratorsDialog({
                     {t('datarooms.noEligibleMembers')}
                   </p>
                 ) : null}
+                {!searchQuery.trim() && eligibleUsers.length > 5 && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('datarooms.searchToSeeMoreMembers')}
+                  </p>
+                )}
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="collaborator-permission-group">
+                    {t('datarooms.permissionGroup')}
+                  </label>
+                  <Select
+                    id="collaborator-permission-group"
+                    value={selectedGroupId}
+                    onChange={(e) => setSelectedGroupId(e.target.value)}
+                  >
+                    {permissionGroups.map((group) => (
+                      <option key={group.id} value={group.id}>{group.name}</option>
+                    ))}
+                  </Select>
+                  <PermissionGroupPreview group={selectedGroup} collapsible />
+                </div>
 
                 {/* Selected chips and Submit button */}
                 {selectedUserIds.length > 0 && (

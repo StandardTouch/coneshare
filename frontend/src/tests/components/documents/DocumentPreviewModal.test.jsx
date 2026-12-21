@@ -2,9 +2,13 @@ import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DocumentPreviewModal } from '../../../components/documents/DocumentPreviewModal';
 import * as api from '../../../services/api';
+import '../../../i18n';
 
 // Mock API service
 vi.mock('../../../services/api');
+vi.mock('../../../components/documents/PdfJsViewer', () => ({
+  PdfJsViewer: () => <div>PDF viewer</div>,
+}));
 
 describe('DocumentPreviewModal', () => {
   const mockFailedData = {
@@ -20,6 +24,7 @@ describe('DocumentPreviewModal', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    document.getElementById('share-link-print-protection-styles')?.remove();
   });
 
   it('resets rebuildTriggerCount when context changes to prevent unwanted force rebuilds', async () => {
@@ -171,5 +176,36 @@ describe('DocumentPreviewModal', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getByText('Retry generation')).toBeInTheDocument();
+  });
+
+  it('hides print when allow_print is false', async () => {
+    vi.spyOn(api, 'getDocumentPreviewData').mockResolvedValue({
+      data: {
+        name: 'restricted.pdf',
+        type: 'pdf',
+        preview_status: 'ready',
+        preview_mode: 'client_pdf',
+        allow_print: false,
+        download_url: 'https://example.com/download',
+        pdf_preview_url: null,
+        pages: [],
+      },
+    });
+
+    render(
+      <DocumentPreviewModal
+        documentId="doc-print"
+        dataroomId="room-1"
+        isOpen={true}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(api.getDocumentPreviewData).toHaveBeenCalledWith('doc-print', null, 'room-1');
+    });
+    expect(await screen.findByTitle('Download file')).toBeInTheDocument();
+    expect(screen.queryByTitle('Print document')).not.toBeInTheDocument();
+    expect(document.getElementById('share-link-print-protection-styles')).toBeTruthy();
   });
 });

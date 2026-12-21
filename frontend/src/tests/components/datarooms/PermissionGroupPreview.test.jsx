@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 import { PermissionGroupPreview } from '../../../components/datarooms/PermissionGroupPreview';
 import '../../../i18n';
@@ -29,5 +30,14 @@ describe('PermissionGroupPreview', () => {
     expect(screen.getByText('On')).toHaveClass('text-green-600');
     expect(screen.getByText('Off')).toHaveClass('text-red-600');
     expect(screen.getByText('Own')).toHaveClass('text-muted-foreground');
+  });
+
+  it('keeps permissions closed when collapsible until the toggle is pressed', async () => {
+    const user = userEvent.setup();
+    render(<PermissionGroupPreview group={GROUP} collapsible />);
+
+    expect(screen.queryByText('Documents tab')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /this group can/i }));
+    expect(screen.getByText('Documents tab')).toBeInTheDocument();
   });
 });

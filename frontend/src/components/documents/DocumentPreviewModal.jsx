@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getDocumentPreviewData, rebuildDocumentPreview } from '../../services/api';
 import {
   Dialog,
@@ -20,10 +21,18 @@ import { SpreadsheetViewer } from './SpreadsheetViewer';
 import { MarkdownViewer } from './MarkdownViewer';
 import { ViewerToolbar } from '../viewer/ViewerToolbar';
 import { printPdf, printImages } from '../../lib/print';
+import { PrintDisabledNotice, usePrintProtection } from '../../hooks/usePrintProtection';
 
 const PREVIEW_POLL_INTERVAL_MS = 3000;
 
-export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onOpenChange }) {
+export function DocumentPreviewModal({
+  documentId,
+  versionId = null,
+  dataroomId = null,
+  isOpen,
+  onOpenChange,
+}) {
+  const { t } = useTranslation();
   const [documentData, setDocumentData] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -91,7 +100,9 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
             }
           }
         }
-        const response = await getDocumentPreviewData(documentId, versionId);
+        const response = dataroomId
+          ? await getDocumentPreviewData(documentId, versionId, dataroomId)
+          : await getDocumentPreviewData(documentId, versionId);
         if (!isCancelled) {
           setDocumentData(response.data);
           if (isPreviewPending(response.data)) {
@@ -112,7 +123,8 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
       }
     };
 
-    const isSameContext = lastLoadedDocRef.current === `${documentId}-${versionId}`;
+    const contextKey = `${documentId}-${versionId}-${dataroomId || ''}`;
+    const isSameContext = lastLoadedDocRef.current === contextKey;
     if (!isSameContext) {
       setRebuildTriggerCount(0);
       lastTriggerCountRef.current = 0;
@@ -130,13 +142,13 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
     const shouldRebuild = hasNewRetry && isSameContext;
 
     fetchPreviewData({ showLoading: true, triggerRebuild: shouldRebuild });
-    lastLoadedDocRef.current = `${documentId}-${versionId}`;
+    lastLoadedDocRef.current = contextKey;
 
     return () => {
       isCancelled = true;
       window.clearTimeout(pollTimer);
     };
-  }, [isOpen, documentId, versionId, rebuildTriggerCount]);
+  }, [isOpen, documentId, versionId, dataroomId, rebuildTriggerCount]);
 
   const handleZoomIn = () => setZoomLevel((prev) => Math.min(prev + 0.1, 3));
   const handleZoomOut = () => setZoomLevel((prev) => Math.max(prev - 0.1, 0.5));
@@ -156,8 +168,12 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
     }
   };
 
+  const allowPrint = documentData?.allow_print !== false;
+  usePrintProtection(Boolean(documentData) && !allowPrint);
+
   const handlePrint = () => {
     if (!documentData) return;
+    if (!allowPrint) return;
 
     if (documentData.preview_mode === 'client_pdf') {
       printPdf(documentData.pdf_preview_url);
@@ -179,7 +195,8 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
             {documentData ? documentData.name : 'Document Preview'}
           </DialogTitle>
         </DialogHeader>
-        <div ref={modalViewerRef} className="relative h-[calc(90vh-80px)] py-4 overflow-hidden">
+        <div ref={modalViewerRef} className="relative h-[calc(90vh-80px)] py-4 overflow-hidden" data-viewer-content>
+          <PrintDisabledNotice message={documentData && !allowPrint ? t('viewer.printDisabledNotice') : null} />
           {isLoading && (
             <div className="space-y-4">
               <Skeleton className="h-24 w-full" />
@@ -191,6 +208,7 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
           {documentData && (hasRenderablePages(documentData) || documentData.preview_mode === 'client_pdf' || documentData.preview_mode === 'spreadsheet' || documentData.preview_mode === 'markdown') && !isLoading && !error && (
             <ViewerToolbar
               allowDownload={Boolean(documentData.download_url)}
+              allowPrint={allowPrint}
               downloadUrl={documentData.download_url}
               downloadFileName={documentData.name}
               onFullScreen={handleFullScreen}

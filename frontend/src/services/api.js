@@ -225,9 +225,10 @@ export const moveItems = ({ documentIds, folderIds, destinationFolderId }) => {
   });
 };
 
-export const getDocumentPreviewData = (id, versionId = null) => {
+export const getDocumentPreviewData = (id, versionId = null, dataroomId = null) => {
   const params = {};
   if (versionId) params.version_id = versionId;
+  if (dataroomId) params.dataroom_id = dataroomId;
   return api.get(`/documents/${id}/preview-data/`, { params });
 };
 

@@ -588,6 +588,7 @@
     "searchMembersPlaceholder": "Search team members by name or email...",
     "permissionGroup": "Permission group",
     "permissionGroupPreview": "This group can:",
+    "searchToSeeMoreMembers": "Search to see more team members.",
     "folderAccess": "Folder access",
     "folderAccessTitle": "Folder access",
     "folderAccessDescription": "Choose who can see this folder and everything inside it.",
