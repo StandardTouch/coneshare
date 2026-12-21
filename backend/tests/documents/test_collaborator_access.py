@@ -4,6 +4,7 @@ from rest_framework import status
 from django.contrib.auth import get_user_model
 
 from datarooms.models import Dataroom, DataroomDocument, DataroomCollaborator
+from datarooms.permission_groups import ensure_default_permission_groups
 from documents.models import Document, DocumentVersion
 
 User = get_user_model()
@@ -101,9 +102,25 @@ class TestCollaboratorDocumentAccess:
 
 
     @patch("documents.views.fileserver_client.generate_download_url")
-    def test_collaborator_can_download_document(
+    def test_viewer_collaborator_cannot_download_document(
         self, mock_generate_url, api_client, other_user, owner_document, co_managed_dataroom
     ):
+        mock_generate_url.return_value = "https://download.coneshare.com/plan.pdf"
+        api_client.force_authenticate(user=other_user)
+
+        response = api_client.get(f"/api/v1/documents/{owner_document.id}/download/")
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        mock_generate_url.assert_not_called()
+
+    @patch("documents.views.fileserver_client.generate_download_url")
+    def test_editor_collaborator_can_download_document(
+        self, mock_generate_url, api_client, other_user, owner_document, co_managed_dataroom
+    ):
+        groups = ensure_default_permission_groups(co_managed_dataroom.organization)
+        membership = DataroomCollaborator.objects.get(dataroom=co_managed_dataroom, user=other_user)
+        membership.permission_group = groups["editor"]
+        membership.save(update_fields=["permission_group", "updated_at"])
+
         mock_generate_url.return_value = "https://download.coneshare.com/plan.pdf"
         api_client.force_authenticate(user=other_user)
 

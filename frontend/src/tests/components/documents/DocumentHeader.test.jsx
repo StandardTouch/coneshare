@@ -1,7 +1,9 @@
 import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import { DocumentHeader } from '../../../components/documents/DocumentHeader';
 import { TooltipProvider } from '../../../components/ui/Tooltip';
+import '../../../i18n';
 
 vi.mock('../../../components/ui/Tooltip', () => ({
   TooltipProvider: ({ children }) => <>{children}</>,
@@ -172,5 +174,13 @@ describe('DocumentHeader', () => {
 
     // Should not render Get Link / Share button
     expect(screen.queryByRole('button', { name: /getLink|Share/i })).not.toBeInTheDocument();
+  });
+
+  it('hides download when canDownload is false', async () => {
+    renderComponent({ canDownload: false });
+
+    await userEvent.click(screen.getByRole('button', { name: /actions/i }));
+    expect(await screen.findByRole('menuitem', { name: /version history/i })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /download/i })).not.toBeInTheDocument();
   });
 });

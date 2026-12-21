@@ -132,8 +132,8 @@ def user_can_see_folder(user, folder) -> bool:
     return True
 
 
-def user_may_print_document(user, document, dataroom_id=None) -> bool:
-    """Return True when the user may print this document from the current access path."""
+def _user_may_use_dataroom_document_action(user, document, permission_key, dataroom_id=None) -> bool:
+    """Return True when the user may perform a dataroom document action on this access path."""
     if not user or not document:
         return False
 
@@ -159,9 +159,19 @@ def user_may_print_document(user, document, dataroom_id=None) -> bool:
         return True
 
     return any(
-        user_can_see_document(user, item) and has_dataroom_permission(user, item.dataroom, 'print')
+        user_can_see_document(user, item) and has_dataroom_permission(user, item.dataroom, permission_key)
         for item in placements
     )
+
+
+def user_may_print_document(user, document, dataroom_id=None) -> bool:
+    """Return True when the user may print this document from the current access path."""
+    return _user_may_use_dataroom_document_action(user, document, 'print', dataroom_id=dataroom_id)
+
+
+def user_may_download_document(user, document, dataroom_id=None) -> bool:
+    """Return True when the user may download this document from the current access path."""
+    return _user_may_use_dataroom_document_action(user, document, 'download', dataroom_id=dataroom_id)
 
 
 def user_can_open_document(user, document) -> bool:

@@ -48,7 +48,7 @@ from .services import (
 )
 
 from .renderers import get_renderer
-from datarooms.access import user_can_open_document, user_may_print_document
+from datarooms.access import user_can_open_document, user_may_download_document, user_may_print_document
 from sharelinks.link_preview_policy import (
     effective_preview_mode_for_link,
     may_expose_client_pdf_preview_url,
@@ -650,6 +650,13 @@ class DocumentDownloadView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+        if not user_may_download_document(
+            request.user,
+            document,
+            dataroom_id=request.query_params.get('dataroom_id'),
+        ):
+            raise PermissionDenied("You do not have permission to download this document.")
+
         primary_version = document.versions.filter(is_primary=True).first()
         if not primary_version:
             return Response(
@@ -689,6 +696,7 @@ class DocumentPreviewDataView(APIView):
         markdown_preview_url = serializers.CharField(allow_null=True)
         download_url = serializers.CharField(allow_null=True)
         allow_print = serializers.BooleanField()
+        allow_download = serializers.BooleanField()
 
     @extend_schema(
         responses={200: DocumentPreviewResponseSerializer, 400: dict, 404: dict},
@@ -737,10 +745,16 @@ class DocumentPreviewDataView(APIView):
         renderer = get_renderer(primary_version)
         engine_preview_mode = renderer.get_preview_mode(primary_version)
         render_status = renderer.enqueue_render_task(primary_version)
+        dataroom_id = request.query_params.get('dataroom_id')
         allow_print = user_may_print_document(
             request.user,
             document,
-            dataroom_id=request.query_params.get('dataroom_id'),
+            dataroom_id=dataroom_id,
+        )
+        allow_download = user_may_download_document(
+            request.user,
+            document,
+            dataroom_id=dataroom_id,
         )
         preview_mode = effective_preview_mode_for_link(
             engine_preview_mode,
@@ -756,7 +770,9 @@ class DocumentPreviewDataView(APIView):
         if renderer.should_serve_pages(primary_version, render_status):
             pages_data = prepare_pages_data(document, primary_version)
 
-        download_url = renderer.get_download_url(document, primary_version, pages_data)
+        download_url = None
+        if allow_download:
+            download_url = renderer.get_download_url(document, primary_version, pages_data)
 
         pdf_preview_url = None
         if may_expose_client_pdf_preview_url(engine_preview_mode, allow_print=allow_print):
@@ -811,6 +827,7 @@ class DocumentPreviewDataView(APIView):
             "markdown_preview_url": markdown_preview_url,
             "download_url": download_url,
             "allow_print": allow_print,
+            "allow_download": allow_download,
         }
 
         return Response(response_data, status=status.HTTP_200_OK)
